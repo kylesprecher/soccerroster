@@ -1,0 +1,255 @@
+import { FaceDetector, FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision'
+import type { Box, PhotoAnalysis } from '../types'
+import { guidedFilter, keepComponent, upsampleBilinear } from './matte'
+
+// WASM is served by the app (copied from node_modules on install); models come from Google's CORS-enabled CDN.
+const WASM_BASE = new URL(`${import.meta.env.BASE_URL}mediapipe`, window.location.href).toString()
+const FACE_MODEL =
+  'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite'
+const SEG_MODEL =
+  'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite'
+
+/** Long side of the working image used for matting. Cards print at ~400px so this is plenty. */
+const WORK_SIZE = 1280
+
+interface Models {
+  face: FaceDetector
+  seg: ImageSegmenter
+}
+
+let modelsPromise: Promise<Models> | null = null
+
+async function createModels(delegate: 'GPU' | 'CPU'): Promise<Models> {
+  const fileset = await FilesetResolver.forVisionTasks(WASM_BASE)
+  const [face, seg] = await Promise.all([
+    FaceDetector.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: FACE_MODEL, delegate },
+      runningMode: 'IMAGE',
+      minDetectionConfidence: 0.4,
+    }),
+    ImageSegmenter.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: SEG_MODEL, delegate },
+      runningMode: 'IMAGE',
+      outputConfidenceMasks: true,
+      outputCategoryMask: false,
+    }),
+  ])
+  return { face, seg }
+}
+
+export function loadModels(): Promise<Models> {
+  if (!modelsPromise) {
+    modelsPromise = createModels('GPU').catch(() => createModels('CPU'))
+    modelsPromise.catch(() => {
+      modelsPromise = null
+    })
+  }
+  return modelsPromise
+}
+
+interface FaceHit {
+  box: Box
+  eyes: { x: number; y: number } | null
+  score: number
+}
+
+function detectFaces(face: FaceDetector, src: HTMLCanvasElement, offsetX = 0, offsetY = 0, scale = 1): FaceHit[] {
+  const res = face.detect(src)
+  return res.detections
+    .filter((d) => d.boundingBox)
+    .map((d) => {
+      const b = d.boundingBox!
+      const kp = d.keypoints
+      const eyes =
+        kp && kp.length >= 2
+          ? {
+              x: offsetX + (((kp[0].x + kp[1].x) / 2) * src.width) / scale,
+              y: offsetY + (((kp[0].y + kp[1].y) / 2) * src.height) / scale,
+            }
+          : null
+      return {
+        box: {
+          x: offsetX + b.originX / scale,
+          y: offsetY + b.originY / scale,
+          w: b.width / scale,
+          h: b.height / scale,
+        },
+        eyes,
+        score: d.categories?.[0]?.score ?? 0,
+      }
+    })
+}
+
+function pickBest(hits: FaceHit[]): FaceHit | null {
+  if (!hits.length) return null
+  // Prefer large, confident faces (the subject), not people in the background.
+  return hits.reduce((best, h) => (h.box.w * h.box.h * (0.5 + h.score) > best.box.w * best.box.h * (0.5 + best.score) ? h : best))
+}
+
+function canvasOf(w: number, h: number): HTMLCanvasElement {
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  return c
+}
+
+function bboxOf(mask: Float32Array, w: number, h: number, thr: number): Box | null {
+  let x0 = w,
+    y0 = h,
+    x1 = -1,
+    y1 = -1
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (mask[y * w + x] > thr) {
+        if (x < x0) x0 = x
+        if (x > x1) x1 = x
+        if (y < y0) y0 = y
+        if (y > y1) y1 = y
+      }
+    }
+  }
+  if (x1 < 0) return null
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }
+}
+
+function scaleBox(b: Box | null, s: number): Box | null {
+  return b ? { x: b.x * s, y: b.y * s, w: b.w * s, h: b.h * s } : null
+}
+
+export async function decodeImage(blob: Blob): Promise<ImageBitmap> {
+  return createImageBitmap(blob, { imageOrientation: 'from-image' } as ImageBitmapOptions)
+}
+
+/**
+ * Finds the subject's face and builds a refined person matte.
+ * Multiclass selfie segmenter classes: 0 background, 1 hair, 2 body skin, 3 face skin, 4 clothes, 5 accessories.
+ */
+export async function analyzePhoto(blob: Blob): Promise<{ analysis: PhotoAnalysis; width: number; height: number }> {
+  const { face, seg } = await loadModels()
+  const bmp = await decodeImage(blob)
+  const W = bmp.width
+  const H = bmp.height
+  const s = Math.min(1, WORK_SIZE / Math.max(W, H))
+  const ww = Math.round(W * s)
+  const wh = Math.round(H * s)
+  const work = canvasOf(ww, wh)
+  const wctx = work.getContext('2d', { willReadFrequently: true })!
+  wctx.drawImage(bmp, 0, 0, ww, wh)
+  bmp.close()
+
+  // --- Segmentation -------------------------------------------------------
+  let bgConf: Float32Array | null = null
+  let faceSkin: Float32Array | null = null
+  let mw = 0,
+    mh = 0
+  seg.segment(work, (result) => {
+    const masks = result.confidenceMasks
+    if (masks && masks.length) {
+      mw = masks[0].width
+      mh = masks[0].height
+      bgConf = new Float32Array(masks[0].getAsFloat32Array())
+      if (masks[3]) faceSkin = new Float32Array(masks[3].getAsFloat32Array())
+    }
+  })
+  let person: Float32Array | null = null
+  if (bgConf) {
+    const bg = bgConf as Float32Array
+    person = new Float32Array(bg.length)
+    for (let i = 0; i < bg.length; i++) person[i] = 1 - bg[i]
+  }
+
+  // --- Face detection ------------------------------------------------------
+  let best = pickBest(detectFaces(face, work))
+  let faceSource: PhotoAnalysis['faceSource'] = best ? 'detector' : 'none'
+
+  // Short-range detector misses small faces in full-body shots: retry on a crop around the head.
+  const personBoxWork = person ? scaleBox(bboxOf(person, mw, mh, 0.5), ww / mw) : null
+  if (!best && personBoxWork) {
+    const side = Math.min(personBoxWork.w, personBoxWork.h) * 0.9
+    const cx = personBoxWork.x + personBoxWork.w / 2
+    const x0 = Math.max(0, cx - side / 2)
+    const y0 = Math.max(0, personBoxWork.y - side * 0.1)
+    const sz = Math.min(side, ww - x0, wh - y0)
+    if (sz > 16) {
+      // Detect on the original-resolution region for more pixels on the face.
+      const full = await decodeImage(blob)
+      const k = 512 / sz
+      const crop = canvasOf(512, 512)
+      crop.getContext('2d')!.drawImage(full, x0 / s, y0 / s, sz / s, sz / s, 0, 0, 512, 512)
+      full.close()
+      const hits = detectFaces(face, crop, x0, y0, k)
+      best = pickBest(hits)
+      if (best) faceSource = 'detector'
+    }
+  }
+
+  let faceBoxWork: Box | null = best?.box ?? null
+  let eyesWork = best?.eyes ?? null
+
+  // Fall back to the face-skin segmentation class.
+  if (!faceBoxWork && faceSkin) {
+    const fb = scaleBox(bboxOf(faceSkin, mw, mh, 0.5), ww / mw)
+    if (fb && fb.w > 4 && fb.h > 4) {
+      faceBoxWork = fb
+      faceSource = 'segmentation'
+    }
+  }
+  // Last resort: estimate from the top of the person silhouette.
+  if (!faceBoxWork && personBoxWork) {
+    const fw = personBoxWork.w * 0.28
+    faceBoxWork = {
+      x: personBoxWork.x + personBoxWork.w / 2 - fw / 2,
+      y: personBoxWork.y + fw * 0.35,
+      w: fw,
+      h: fw * 1.15,
+    }
+    faceSource = 'estimate'
+  }
+
+  // --- Matte refinement ----------------------------------------------------
+  let matte: Blob | null = null
+  let personBox: Box | null = null
+  if (person) {
+    // Drop other people / blobs that aren't connected to the subject.
+    const seed = faceBoxWork
+      ? { x: ((faceBoxWork.x + faceBoxWork.w / 2) * mw) / ww, y: ((faceBoxWork.y + faceBoxWork.h / 2) * mh) / wh }
+      : null
+    keepComponent(person, mw, mh, 0.5, seed)
+    const up = upsampleBilinear(person, mw, mh, ww, wh)
+    const img = wctx.getImageData(0, 0, ww, wh)
+    const gray = new Float32Array(ww * wh)
+    for (let i = 0, j = 0; i < gray.length; i++, j += 4) {
+      gray[i] = (0.299 * img.data[j] + 0.587 * img.data[j + 1] + 0.114 * img.data[j + 2]) / 255
+    }
+    const r = Math.max(4, Math.round(Math.max(ww, wh) / 160))
+    const refined = guidedFilter(gray, up, ww, wh, r, 1e-3)
+    const out = new ImageData(ww, wh)
+    for (let i = 0, j = 0; i < refined.length; i++, j += 4) {
+      // Gentle contrast curve: crisp edges while keeping soft hair transitions.
+      let a = (refined[i] - 0.3) / 0.45
+      a = a < 0 ? 0 : a > 1 ? 1 : a
+      a = a * a * (3 - 2 * a)
+      out.data[j] = 255
+      out.data[j + 1] = 255
+      out.data[j + 2] = 255
+      out.data[j + 3] = Math.round(a * 255)
+    }
+    const mc = canvasOf(ww, wh)
+    mc.getContext('2d')!.putImageData(out, 0, 0)
+    matte = await new Promise<Blob | null>((res) => mc.toBlob(res, 'image/png'))
+    personBox = bboxOf(refined, ww, wh, 0.5)
+  }
+
+  const inv = 1 / s
+  return {
+    width: W,
+    height: H,
+    analysis: {
+      face: scaleBox(faceBoxWork, inv),
+      eyes: eyesWork ? { x: eyesWork.x * inv, y: eyesWork.y * inv } : null,
+      person: scaleBox(personBox, inv),
+      faceSource,
+      matte,
+    },
+  }
+}

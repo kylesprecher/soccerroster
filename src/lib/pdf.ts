@@ -1,0 +1,589 @@
+import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage, type RGB } from 'pdf-lib'
+import fontkit from '@pdf-lib/fontkit'
+import { DEFAULT_ADJUST, type LayoutSpec, type PhotoAsset, type Player, type Project, type Staff } from '../types'
+import { canvasToJpeg, renderPortrait } from './portrait'
+import { hexToRgb, mix, textOn } from './colors'
+import { sortPlayers } from './layouts'
+
+// US Letter landscape, in points.
+const PW = 792
+const PH = 612
+const IN = 72
+/** The panel that folds inward is slightly narrower so it tucks in without buckling. */
+const FLAP = 3.625 * IN
+const FULL = (PW - FLAP) / 2
+const DPI = 300
+
+interface Fonts {
+  heavy: PDFFont // big numbers, last names
+  bold: PDFFont
+  semi: PDFFont
+  regular: PDFFont
+  label: PDFFont // small caps-ish labels
+}
+
+const fontCache = new Map<string, ArrayBuffer>()
+async function fontBytes(name: string): Promise<ArrayBuffer> {
+  let b = fontCache.get(name)
+  if (!b) {
+    const res = await fetch(`${import.meta.env.BASE_URL}fonts/${name}.ttf`)
+    if (!res.ok) throw new Error(`Missing font ${name}`)
+    b = await res.arrayBuffer()
+    fontCache.set(name, b)
+  }
+  return b
+}
+
+async function loadFonts(doc: PDFDocument, style: LayoutSpec['fontStyle']): Promise<Fonts> {
+  doc.registerFontkit(fontkit)
+  const embed = async (n: string) => doc.embedFont(await fontBytes(n), { subset: true })
+  if (style === 'condensed') {
+    return {
+      heavy: await embed('BarlowCondensed-ExtraBold'),
+      bold: await embed('BarlowCondensed-Bold'),
+      semi: await embed('BarlowCondensed-SemiBold'),
+      regular: await embed('Barlow-Regular'),
+      label: await embed('BarlowCondensed-SemiBold'),
+    }
+  }
+  if (style === 'display') {
+    const bebas = await embed('BebasNeue-Regular')
+    return {
+      heavy: bebas,
+      bold: bebas,
+      semi: await embed('Barlow-SemiBold'),
+      regular: await embed('Barlow-Regular'),
+      label: await embed('BarlowCondensed-SemiBold'),
+    }
+  }
+  return {
+    heavy: await embed('Barlow-Bold'),
+    bold: await embed('Barlow-Bold'),
+    semi: await embed('Barlow-SemiBold'),
+    regular: await embed('Barlow-Regular'),
+    label: await embed('Barlow-Medium'),
+  }
+}
+
+function col(hex: string): RGB {
+  const [r, g, b] = hexToRgb(hex)
+  return rgb(r / 255, g / 255, b / 255)
+}
+
+interface Theme {
+  page: string
+  text: string
+  muted: string
+  card: string
+  cardText: string
+  band: string
+  bandText: string
+  rule: string
+  primary: string
+  accent: string
+}
+
+function theme(l: LayoutSpec): Theme {
+  const page = l.pageTone === 'dark' ? mix(l.primary, '#000000', 0.55) : l.pageTone === 'tint' ? mix(l.primary, '#ffffff', 0.92) : '#ffffff'
+  const text = textOn(page)
+  const dark = text === '#ffffff'
+  const card = l.cardStyle === 'filled' ? (dark ? mix(page, '#ffffff', 0.08) : mix(l.primary, '#ffffff', 0.9)) : page
+  return {
+    page,
+    text,
+    muted: dark ? mix(text, page, 0.35) : mix(text, page, 0.45),
+    card,
+    cardText: textOn(card),
+    band: l.primary,
+    bandText: textOn(l.primary),
+    rule: dark ? mix(page, '#ffffff', 0.2) : mix(page, '#000000', 0.15),
+    primary: l.primary,
+    accent: l.accent,
+  }
+}
+
+// ---- Text helpers ----------------------------------------------------------------
+
+function fitSize(font: PDFFont, text: string, maxW: number, size: number, min = 4): number {
+  const w = font.widthOfTextAtSize(text, size)
+  if (w <= maxW) return size
+  return Math.max(min, (size * maxW) / w)
+}
+
+/** Draws text whose `top` is the cap-height top; returns the baseline y. */
+function text(
+  page: PDFPage,
+  s: string,
+  opts: { x: number; top: number; size: number; font: PDFFont; color: string; maxW?: number; align?: 'left' | 'center' | 'right'; opacity?: number; tracking?: number },
+): number {
+  if (!s) return opts.top
+  let size = opts.size
+  if (opts.maxW) size = fitSize(opts.font, s, opts.maxW, size)
+  const w = opts.font.widthOfTextAtSize(s, size)
+  const cap = opts.font.heightAtSize(size, { descender: false }) * 0.78
+  let x = opts.x
+  if (opts.align === 'center') x -= w / 2
+  else if (opts.align === 'right') x -= w
+  const baseline = opts.top - cap
+  page.drawText(s, { x, y: baseline, size, font: opts.font, color: col(opts.color), opacity: opts.opacity })
+  return baseline
+}
+
+function wrap(font: PDFFont, s: string, size: number, maxW: number): string[] {
+  const words = s.split(/\s+/).filter(Boolean)
+  const lines: string[] = []
+  let cur = ''
+  for (const w of words) {
+    const t = cur ? cur + ' ' + w : w
+    if (font.widthOfTextAtSize(t, size) <= maxW || !cur) cur = t
+    else {
+      lines.push(cur)
+      cur = w
+    }
+  }
+  if (cur) lines.push(cur)
+  return lines
+}
+
+function rect(page: PDFPage, x: number, top: number, w: number, h: number, color: string, opacity?: number) {
+  page.drawRectangle({ x, y: top - h, width: w, height: h, color: col(color), opacity })
+}
+
+// ---- Image helpers ------------------------------------------------------------------
+
+async function embedLogo(doc: PDFDocument, blob: Blob | null): Promise<PDFImage | null> {
+  if (!blob) return null
+  try {
+    const bmp = await createImageBitmap(blob)
+    const k = Math.min(1, 1400 / Math.max(bmp.width, bmp.height))
+    const c = document.createElement('canvas')
+    c.width = Math.round(bmp.width * k)
+    c.height = Math.round(bmp.height * k)
+    c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
+    bmp.close()
+    const png = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'))
+    return png ? doc.embedPng(new Uint8Array(await png.arrayBuffer())) : null
+  } catch {
+    return null
+  }
+}
+
+function drawContained(page: PDFPage, img: PDFImage, cx: number, top: number, maxW: number, maxH: number) {
+  const k = Math.min(maxW / img.width, maxH / img.height)
+  const w = img.width * k
+  const h = img.height * k
+  page.drawImage(img, { x: cx - w / 2, y: top - h, width: w, height: h })
+  return h
+}
+
+async function portraitImage(
+  doc: PDFDocument,
+  project: Project,
+  photos: Map<string, PhotoAsset>,
+  who: Player | Staff,
+  wPt: number,
+  hPt: number,
+  outerColor: string,
+  shape: LayoutSpec['photoShape'],
+): Promise<PDFImage> {
+  const scale = DPI / IN
+  const photo = who.photoId ? photos.get(who.photoId) ?? null : null
+  const canvas = await renderPortrait(photo?.status === 'done' ? photo : null, {
+    width: Math.round(wPt * scale),
+    height: Math.round(hPt * scale),
+    settings: project.photoSettings,
+    adjust: photo?.adjust ?? DEFAULT_ADJUST,
+    shape,
+    outerColor,
+    cornerRadius: 6 * scale,
+  })
+  return doc.embedJpg(await canvasToJpeg(canvas, 0.9))
+}
+
+// ---- Player grid ----------------------------------------------------------------------
+
+interface GridPlan {
+  cols: number
+  rows: number
+  cardW: number
+  photoW: number
+  photoH: number
+  textH: number
+  gapX: number
+  gapY: number
+  perPanel: number
+}
+
+function textBlockHeight(l: LayoutSpec, cardW: number): number {
+  const base = Math.min(1, cardW / 110)
+  if (l.cardStyle === 'band') return (l.nameStyle === 'stacked' ? 34 : 26) * Math.max(0.75, base)
+  return (l.nameStyle === 'stacked' ? 34 : 26) * Math.max(0.75, base)
+}
+
+/** Picks the column count that maximises photo size while fitting every player. */
+function planGrid(n: number, innerW: number, innerH: number, l: LayoutSpec): GridPlan {
+  let best: GridPlan | null = null
+  for (let cols = 1; cols <= 5; cols++) {
+    const perPanel = Math.ceil(n / 3)
+    const rows = Math.max(1, Math.ceil(perPanel / cols))
+    const gapX = cols > 3 ? 6 : 9
+    const gapY = rows > 4 ? 6 : 10
+    const cardW = (innerW - gapX * (cols - 1)) / cols
+    const textH = textBlockHeight(l, cardW)
+    const rowH = (innerH - gapY * (rows - 1)) / rows
+    let photoW = cardW
+    let photoH = photoW / l.photoAspect
+    if (photoH + textH > rowH) {
+      photoH = rowH - textH
+      photoW = photoH * l.photoAspect
+    }
+    if (photoH <= 10) continue
+    const plan = { cols, rows, cardW, photoW, photoH, textH, gapX, gapY, perPanel }
+    if (!best || photoW * photoH > best.photoW * best.photoH * 1.02) best = plan
+  }
+  return best!
+}
+
+function displayName(p: { firstName: string; lastName: string }, upper: boolean) {
+  const f = p.firstName.trim()
+  const l = p.lastName.trim()
+  return upper ? { first: f.toUpperCase(), last: l.toUpperCase() } : { first: f, last: l }
+}
+
+async function drawPlayerCard(
+  doc: PDFDocument,
+  page: PDFPage,
+  fonts: Fonts,
+  project: Project,
+  photos: Map<string, PhotoAsset>,
+  p: Player,
+  x: number,
+  top: number,
+  g: GridPlan,
+  t: Theme,
+) {
+  const l = project.layout
+  const cardW = g.cardW
+  const cardH = g.photoH + g.textH
+  const px = x + (cardW - g.photoW) / 2
+  const { first, last } = displayName(p, l.upperCaseNames)
+  const pos = p.positions.join(' / ')
+  const num = p.number.trim()
+
+  if (l.cardStyle === 'filled') rect(page, x, top, cardW, cardH, t.card)
+  if (l.cardStyle === 'bordered') {
+    page.drawRectangle({ x, y: top - cardH, width: cardW, height: cardH, borderColor: col(t.rule), borderWidth: 0.75, color: col(t.card) })
+  }
+
+  const img = await portraitImage(doc, project, photos, p, g.photoW, g.photoH, t.card, l.photoShape)
+  page.drawImage(img, { x: px, y: top - g.photoH, width: g.photoW, height: g.photoH })
+
+  const unit = Math.min(1.25, Math.max(0.6, g.photoW / 100))
+
+  // Number treatments.
+  if (num && l.numberStyle === 'overlay') {
+    const size = 30 * unit
+    text(page, num, { x: px + 4 * unit, top: top - 4 * unit, size, font: fonts.heavy, color: '#ffffff', opacity: 0.92 })
+  } else if (num && l.numberStyle === 'badge') {
+    const r = 9 * unit
+    const cx = l.photoShape === 'circle' ? px + g.photoW * 0.85 : px + r + 3
+    const cy = l.photoShape === 'circle' ? top - g.photoH * 0.85 : top - r - 3
+    page.drawCircle({ x: cx, y: cy, size: r, color: col(l.accent), borderColor: col(t.card), borderWidth: 1 })
+    const fs = fitSize(fonts.bold, num, r * 1.5, r * 1.15)
+    const w = fonts.bold.widthOfTextAtSize(num, fs)
+    page.drawText(num, { x: cx - w / 2, y: cy - fs * 0.36, size: fs, font: fonts.bold, color: col(textOn(l.accent)) })
+  }
+
+  // Name block.
+  const tTop = top - g.photoH
+  const pad = 4 * unit
+  let fg = t.cardText
+  let sub = l.cardStyle === 'filled' ? mix(t.cardText, t.card, 0.35) : t.muted
+  if (l.cardStyle === 'band') {
+    rect(page, l.photoShape === 'circle' ? x : px, tTop, l.photoShape === 'circle' ? cardW : g.photoW, g.textH, t.band)
+    // Accent rule between photo and band.
+    rect(page, l.photoShape === 'circle' ? x : px, tTop, l.photoShape === 'circle' ? cardW : g.photoW, 1.6 * unit, l.accent)
+    fg = t.bandText
+    sub = mix(t.bandText, t.band, 0.3)
+  }
+  const bandW = l.cardStyle === 'band' && l.photoShape !== 'circle' ? g.photoW : cardW
+  const bx = l.cardStyle === 'band' && l.photoShape !== 'circle' ? px : x
+  const align: 'left' | 'center' = l.cardStyle === 'band' || l.numberStyle === 'overlay' ? 'left' : 'center'
+  const ax = align === 'center' ? bx + bandW / 2 : bx + pad
+  const maxW = bandW - pad * 2
+  let numPrefix = ''
+  if (num && l.numberStyle === 'inline') numPrefix = num + '  '
+
+  const s = g.textH / (l.nameStyle === 'stacked' ? 34 : 26)
+  if (l.nameStyle === 'stacked') {
+    const y1 = tTop - 4.5 * s
+    text(page, first, { x: ax, top: y1, size: 7.5 * s, font: fonts.semi, color: sub, maxW, align })
+    if (numPrefix) {
+      const nw = fonts.heavy.widthOfTextAtSize(numPrefix, 12 * s)
+      const total = nw + fonts.heavy.widthOfTextAtSize(last, 12 * s)
+      const start = align === 'center' ? ax - Math.min(total, maxW) / 2 : ax
+      text(page, numPrefix, { x: start, top: y1 - 10 * s, size: 12 * s, font: fonts.heavy, color: l.accent })
+      text(page, last, { x: start + nw, top: y1 - 10 * s, size: 12 * s, font: fonts.heavy, color: fg, maxW: maxW - nw })
+    } else {
+      text(page, last, { x: ax, top: y1 - 10 * s, size: 12 * s, font: fonts.heavy, color: fg, maxW, align })
+    }
+    text(page, pos, { x: ax, top: y1 - 22.5 * s, size: 6.5 * s, font: fonts.label, color: l.cardStyle === 'band' ? sub : l.accent === t.page ? sub : mix(l.accent, t.cardText, 0.15), maxW, align })
+  } else {
+    const full = `${numPrefix}${first} ${last}`.trim()
+    const y1 = tTop - 5 * s
+    text(page, full, { x: ax, top: y1, size: 9.5 * s, font: fonts.bold, color: fg, maxW, align })
+    text(page, pos, { x: ax, top: y1 - 11.5 * s, size: 6.8 * s, font: fonts.label, color: sub, maxW, align })
+  }
+}
+
+// ---- Page sections ---------------------------------------------------------------------
+
+function panelBackground(page: PDFPage, t: Theme) {
+  rect(page, 0, PH, PW, PH, t.page)
+}
+
+function foldMarks(page: PDFPage, xs: number[], t: Theme) {
+  for (const x of xs) {
+    page.drawLine({ start: { x, y: PH }, end: { x, y: PH - 10 }, thickness: 0.4, color: col(t.rule) })
+    page.drawLine({ start: { x, y: 0 }, end: { x, y: 10 }, thickness: 0.4, color: col(t.rule) })
+  }
+}
+
+function header(page: PDFPage, fonts: Fonts, x: number, w: number, title: string, subtitle: string, t: Theme, l: LayoutSpec, margin: number): number {
+  const top = PH - margin
+  if (l.headerBand) {
+    const h = 26
+    rect(page, x, top, w, h, t.band)
+    rect(page, x, top - h, w, 2, l.accent)
+    text(page, title.toUpperCase(), { x: x + 9, top: top - 8, size: 12, font: fonts.heavy, color: t.bandText, maxW: w * 0.62 })
+    if (subtitle) text(page, subtitle.toUpperCase(), { x: x + w - 9, top: top - 9.5, size: 8, font: fonts.label, color: mix(t.bandText, t.band, 0.25), maxW: w * 0.34, align: 'right' })
+    return top - h - 12
+  }
+  text(page, title.toUpperCase(), { x, top: top - 2, size: 14, font: fonts.heavy, color: t.text, maxW: w * 0.65 })
+  if (subtitle) text(page, subtitle.toUpperCase(), { x: x + w, top: top - 4, size: 8, font: fonts.label, color: t.muted, maxW: w * 0.33, align: 'right' })
+  page.drawLine({ start: { x, y: top - 18 }, end: { x: x + w, y: top - 18 }, thickness: 1.2, color: col(l.accent) })
+  return top - 28
+}
+
+function teamTitle(project: Project): string {
+  const { clubName, teamName } = project.team
+  return [clubName, teamName].filter(Boolean).join(' ') || 'Team Roster'
+}
+
+async function drawInside(doc: PDFDocument, fonts: Fonts, project: Project, photos: Map<string, PhotoAsset>, t: Theme) {
+  const page = doc.addPage([PW, PH])
+  const l = project.layout
+  panelBackground(page, t)
+  const margin = 0.3 * IN
+  const players = sortPlayers(project.players, l.sortOrder)
+  const panels = [
+    { x: 0, w: FULL },
+    { x: FULL, w: FULL },
+    { x: 2 * FULL, w: FLAP },
+  ]
+  const innerW = Math.min(...panels.map((p) => p.w)) - margin * 2
+  // Each panel gets its own header strip so nothing ever crosses a fold.
+  const team = project.team
+  const third = (team.eventEnabled && team.eventName) || team.season || 'Roster'
+  const titles = [teamTitle(project), 'Squad', third]
+  let contentTop = 0
+  panels.forEach((pn, i) => {
+    contentTop = header(page, fonts, pn.x + margin, pn.w - margin * 2, titles[i], i === 0 ? `${players.length} players` : '', t, l, margin)
+  })
+  const bottom = margin + 4
+  const innerH = contentTop - bottom
+  if (!players.length) {
+    text(page, 'Add players to see the roster grid', { x: PW / 2, top: PH / 2, size: 14, font: fonts.semi, color: t.muted, align: 'center' })
+  } else {
+    const g = planGrid(players.length, innerW, innerH, l)
+    // Fill panels as evenly as possible, front to back.
+    const counts = [0, 0, 0]
+    players.forEach((_, i) => counts[Math.floor(i / g.perPanel)]++)
+    let idx = 0
+    for (let pi = 0; pi < 3; pi++) {
+      const pn = panels[pi]
+      const n = counts[pi]
+      if (!n) continue
+      // Same top for every panel so rows line up across the folds; centre the full grid vertically.
+      const fullH = g.rows * (g.photoH + g.textH) + (g.rows - 1) * g.gapY
+      const startTop = contentTop - Math.max(0, (innerH - fullH) / 2)
+      const gridW = g.cols * g.cardW + (g.cols - 1) * g.gapX
+      const left0 = pn.x + (pn.w - gridW) / 2
+      for (let k = 0; k < n; k++) {
+        const r = Math.floor(k / g.cols)
+        const c = k % g.cols
+        const inRow = Math.min(g.cols, n - r * g.cols)
+        const rowOffset = ((g.cols - inRow) * (g.cardW + g.gapX)) / 2
+        const x = left0 + rowOffset + c * (g.cardW + g.gapX)
+        const top = startTop - r * (g.photoH + g.textH + g.gapY)
+        await drawPlayerCard(doc, page, fonts, project, photos, players[idx++], x, top, g, t)
+      }
+    }
+  }
+  if (l.foldMarks) foldMarks(page, [FULL, 2 * FULL], t)
+}
+
+async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, photos: Map<string, PhotoAsset>, t: Theme) {
+  const page = doc.addPage([PW, PH])
+  const l = project.layout
+  const team = project.team
+  panelBackground(page, t)
+  const margin = 0.3 * IN
+  const clubLogo = await embedLogo(doc, team.clubLogo)
+  const leagueLogo = await embedLogo(doc, team.leagueLogo)
+
+  // ---------- Left: inward flap — roster at a glance ----------
+  {
+    const x = margin
+    const w = FLAP - margin * 2
+    let y = header(page, fonts, x, w, 'Roster at a glance', '', t, l, margin)
+    const players = sortPlayers(project.players, l.sortOrder)
+    const rowH = Math.min(17, (y - margin - 30) / Math.max(1, players.length + 1))
+    const fs = Math.min(10, rowH * 0.6)
+    const numW = 26
+    const posW = w * 0.3
+    text(page, '#', { x: x + 4, top: y, size: fs * 0.8, font: fonts.label, color: t.muted })
+    text(page, 'PLAYER', { x: x + numW, top: y, size: fs * 0.8, font: fonts.label, color: t.muted })
+    text(page, 'POS', { x: x + w - 4, top: y, size: fs * 0.8, font: fonts.label, color: t.muted, align: 'right' })
+    y -= rowH * 0.9
+    players.forEach((p, i) => {
+      if (i % 2 === 0) rect(page, x, y + 3, w, rowH, l.pageTone === 'dark' ? mix(t.page, '#ffffff', 0.06) : mix(l.primary, '#ffffff', 0.93))
+      const top = y + 3 - (rowH - fs * 0.75) / 2
+      text(page, p.number, { x: x + 4, top, size: fs, font: fonts.bold, color: l.pageTone === 'dark' ? l.accent : l.primary })
+      const { first, last } = displayName(p, l.upperCaseNames)
+      const name = `${first} ${last}`.trim()
+      text(page, name, { x: x + numW, top, size: fs, font: fonts.semi, color: t.text, maxW: w - numW - posW })
+      text(page, p.positions.join('/'), { x: x + w - 4, top, size: fs * 0.85, font: fonts.label, color: t.muted, align: 'right', maxW: posW - 6 })
+      y -= rowH
+    })
+    if (!players.length) text(page, 'No players yet', { x: x + 4, top: y, size: 10, font: fonts.regular, color: t.muted })
+  }
+
+  // ---------- Middle: back panel — staff ----------
+  {
+    const px = FLAP
+    const x = px + margin
+    const w = FULL - margin * 2
+    let y = header(page, fonts, x, w, 'Coaching Staff', '', t, l, margin)
+    const staff = project.staff.slice(0, 3)
+    const footerH = clubLogo || leagueLogo ? 70 : 20
+    const avail = y - margin - footerH
+    if (staff.length) {
+      const blockH = Math.min(150, avail / staff.length)
+      const photoH = Math.min(blockH - 14, 120)
+      const photoW = photoH * (l.photoShape === 'circle' ? 1 : 0.8)
+      for (const s of staff) {
+        const img = await portraitImage(doc, project, photos, s, photoW, photoH, t.page, l.photoShape)
+        page.drawImage(img, { x, y: y - photoH, width: photoW, height: photoH })
+        const tx = x + photoW + 12
+        const tw = w - photoW - 12
+        const { first, last } = displayName(s, l.upperCaseNames)
+        let ty = y - 6
+        if (s.title) {
+          text(page, s.title.toUpperCase(), { x: tx, top: ty, size: 8, font: fonts.label, color: l.pageTone === 'dark' ? l.accent : mix(l.accent, '#000000', 0.25), maxW: tw })
+          ty -= 13
+        }
+        text(page, first, { x: tx, top: ty, size: 10, font: fonts.semi, color: t.text, maxW: tw })
+        ty -= 13
+        text(page, last, { x: tx, top: ty, size: 16, font: fonts.heavy, color: t.text, maxW: tw })
+        ty -= 22
+        if (s.phone) {
+          text(page, s.phone, { x: tx, top: ty, size: 8.5, font: fonts.regular, color: t.muted, maxW: tw })
+          ty -= 12
+        }
+        if (s.email) text(page, s.email, { x: tx, top: ty, size: 8.5, font: fonts.regular, color: t.muted, maxW: tw })
+        y -= blockH
+      }
+    } else {
+      text(page, 'Add staff to show contacts here', { x: x + w / 2, top: y - 40, size: 10, font: fonts.regular, color: t.muted, align: 'center' })
+    }
+    // Footer logos.
+    const logos = [clubLogo, leagueLogo].filter(Boolean) as PDFImage[]
+    logos.forEach((img, i) => {
+      const cx = logos.length === 1 ? px + FULL / 2 : px + FULL / 2 + (i === 0 ? -45 : 45)
+      drawContained(page, img, cx, margin + 52, 70, 50)
+    })
+  }
+
+  // ---------- Right: front cover ----------
+  {
+    const px = FLAP + FULL
+    const w = FULL
+    const cx = px + w / 2
+    let bgCol = t.page
+    if (l.coverStyle === 'solid') {
+      bgCol = l.primary
+      rect(page, px, PH, w, PH, bgCol)
+      rect(page, px, 0 + 10, w, 10, l.accent)
+    } else if (l.coverStyle === 'split') {
+      rect(page, px, PH, w, PH * 0.58, l.primary)
+      rect(page, px, PH - PH * 0.58, w, 5, l.accent)
+    }
+    const fg = l.coverStyle === 'solid' ? textOn(l.primary) : t.text
+    const topRegionFg = l.coverStyle === 'light' ? t.text : textOn(l.primary)
+
+    let y = PH - 0.55 * IN
+    if (team.season) {
+      text(page, team.season.toUpperCase(), { x: cx, top: y, size: 9, font: fonts.label, color: mix(topRegionFg, l.coverStyle === 'light' ? t.page : l.primary, 0.25), align: 'center', maxW: w - 60 })
+      y -= 20
+    }
+    if (clubLogo) {
+      const logoMax = l.coverStyle === 'split' ? 170 : 190
+      const h = drawContained(page, clubLogo, cx, y, w - 1.1 * IN, logoMax)
+      y -= h + 22
+    } else {
+      y -= 30
+    }
+    const titleColor = l.coverStyle === 'split' && y > PH * 0.42 ? topRegionFg : fg
+    if (team.clubName) {
+      text(page, team.clubName.toUpperCase(), { x: cx, top: y, size: 13, font: fonts.semi, color: titleColor, align: 'center', maxW: w - 50 })
+      y -= 22
+    }
+    const teamName = team.teamName || (team.clubName ? '' : 'Team Name')
+    if (teamName) {
+      const size = fitSize(fonts.heavy, teamName.toUpperCase(), w - 46, 34)
+      text(page, teamName.toUpperCase(), { x: cx, top: y, size, font: fonts.heavy, color: titleColor, align: 'center' })
+      y -= size + 8
+    }
+    rect(page, cx - 24, y, 48, 2.5, l.accent)
+    y -= 18
+    text(page, 'OFFICIAL TEAM ROSTER', { x: cx, top: y, size: 9, font: fonts.label, color: l.coverStyle === 'solid' ? mix(fg, l.primary, 0.2) : t.muted, align: 'center' })
+    y -= 26
+
+    if (team.eventEnabled && (team.eventName || team.eventLocation || team.eventDate)) {
+      const boxW = w - 0.8 * IN
+      const lines: { s: string; font: PDFFont; size: number }[] = []
+      if (team.eventName) wrap(fonts.bold, team.eventName.toUpperCase(), 13, boxW - 20).forEach((s) => lines.push({ s, font: fonts.bold, size: 13 }))
+      if (team.eventDate) lines.push({ s: team.eventDate, font: fonts.semi, size: 9.5 })
+      if (team.eventLocation) wrap(fonts.regular, team.eventLocation, 9, boxW - 20).forEach((s) => lines.push({ s, font: fonts.regular, size: 9 }))
+      const boxH = lines.reduce((a, ln) => a + ln.size * 1.45, 0) + 18
+      const boxTop = Math.min(y, 1.35 * IN + boxH)
+      const boxBg = l.coverStyle === 'solid' ? mix(l.primary, '#ffffff', 0.12) : mix(l.primary, '#ffffff', 0.92)
+      rect(page, cx - boxW / 2, boxTop, boxW, boxH, boxBg)
+      rect(page, cx - boxW / 2, boxTop, 3, boxH, l.accent)
+      let ly = boxTop - 10
+      const ec = textOn(boxBg)
+      lines.forEach((ln, i) => {
+        text(page, ln.s, { x: cx, top: ly, size: ln.size, font: ln.font, color: i === 0 && team.eventName ? ec : mix(ec, boxBg, 0.2), align: 'center', maxW: boxW - 16 })
+        ly -= ln.size * 1.45
+      })
+    }
+
+    if (leagueLogo) {
+      drawContained(page, leagueLogo, cx, 0.3 * IN + 62, w * 0.45, 58)
+    }
+  }
+  if (l.foldMarks) foldMarks(page, [FLAP, FLAP + FULL], t)
+}
+
+export async function generateTrifold(project: Project, photos: PhotoAsset[]): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  doc.setTitle(`${teamTitle(project)} — Roster`)
+  doc.setCreator('Soccer Roster Trifold')
+  const fonts = await loadFonts(doc, project.layout.fontStyle)
+  const t = theme(project.layout)
+  const map = new Map(photos.map((p) => [p.id, p]))
+  await drawOutside(doc, fonts, project, map, t)
+  await drawInside(doc, fonts, project, map, t)
+  return doc.save()
+}

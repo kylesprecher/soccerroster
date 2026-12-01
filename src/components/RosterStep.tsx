@@ -1,0 +1,330 @@
+import { useState } from 'react'
+import type { PhotoAsset, Player, Project } from '../types'
+import { POSITION_PRESETS } from '../lib/layouts'
+import { autoMatch, guessFromFilename, parseRosterText } from '../lib/match'
+import { Modal, Portrait, uid } from './common'
+
+const DRAG_TYPE = 'application/x-roster-photo'
+
+export function PhotoSlot({
+  photo,
+  project,
+  onDropPhoto,
+  onClick,
+  onClear,
+  size = 56,
+}: {
+  photo: PhotoAsset | null
+  project: Project
+  onDropPhoto: (photoId: string) => void
+  onClick: () => void
+  onClear: () => void
+  size?: number
+}) {
+  const [over, setOver] = useState(false)
+  return (
+    <div
+      className={'photo-slot' + (over ? ' over' : '') + (photo ? ' filled' : '')}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes(DRAG_TYPE)) {
+          e.preventDefault()
+          setOver(true)
+        }
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setOver(false)
+        const id = e.dataTransfer.getData(DRAG_TYPE)
+        if (id) onDropPhoto(id)
+      }}
+      onClick={onClick}
+      title={photo ? 'Click to change photo' : 'Drop a photo here or click to choose'}
+    >
+      {photo ? (
+        <>
+          <Portrait photo={photo} settings={project.photoSettings} adjust={photo.adjust} width={size} aspect={project.layout.photoAspect} />
+          <button
+            className="slot-clear"
+            aria-label="Unassign photo"
+            onClick={(e) => {
+              e.stopPropagation()
+              onClear()
+            }}
+          >
+            ✕
+          </button>
+        </>
+      ) : (
+        <span className="slot-empty" style={{ width: size, height: size / project.layout.photoAspect }}>
+          + Photo
+        </span>
+      )}
+    </div>
+  )
+}
+
+export function PhotoPicker({
+  photos,
+  project,
+  usedBy,
+  onPick,
+  onClose,
+}: {
+  photos: PhotoAsset[]
+  project: Project
+  usedBy: Map<string, string>
+  onPick: (id: string) => void
+  onClose: () => void
+}) {
+  return (
+    <Modal title="Choose a photo" onClose={onClose} wide>
+      {!photos.length && <p className="muted">Upload photos on the Photos step first.</p>}
+      <div className="picker-grid">
+        {photos.map((p) => (
+          <button key={p.id} className="picker-item" onClick={() => onPick(p.id)}>
+            <Portrait photo={p} settings={project.photoSettings} adjust={p.adjust} width={100} aspect={project.layout.photoAspect} />
+            <span className="name">{p.name}</span>
+            {usedBy.get(p.id) && <span className="tag">{usedBy.get(p.id)}</span>}
+          </button>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+
+export function PhotoTray({ photos, project, usedBy }: { photos: PhotoAsset[]; project: Project; usedBy: Map<string, string> }) {
+  const free = photos.filter((p) => !usedBy.has(p.id))
+  return (
+    <aside className="tray">
+      <h4>
+        Unassigned photos <span className="count">{free.length}</span>
+      </h4>
+      <p className="muted small">Drag onto a row.</p>
+      <div className="tray-grid">
+        {free.map((p) => (
+          <div
+            key={p.id}
+            className="tray-item"
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData(DRAG_TYPE, p.id)
+              e.dataTransfer.effectAllowed = 'link'
+            }}
+            title={p.name}
+          >
+            <Portrait photo={p} settings={project.photoSettings} adjust={p.adjust} width={64} aspect={project.layout.photoAspect} />
+            <span className="name">{p.name}</span>
+          </div>
+        ))}
+        {!free.length && <p className="muted small">All photos are assigned.</p>}
+      </div>
+    </aside>
+  )
+}
+
+function PositionEditor({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const [draft, setDraft] = useState('')
+  const toggle = (p: string) => onChange(value.includes(p) ? value.filter((x) => x !== p) : [...value, p])
+  const custom = value.filter((v) => !POSITION_PRESETS.includes(v))
+  return (
+    <div className="positions">
+      {POSITION_PRESETS.map((p) => (
+        <button key={p} type="button" className={'chip' + (value.includes(p) ? ' on' : '')} onClick={() => toggle(p)}>
+          {p}
+        </button>
+      ))}
+      {custom.map((p) => (
+        <button key={p} type="button" className="chip on" onClick={() => toggle(p)} title="Click to remove">
+          {p} ✕
+        </button>
+      ))}
+      <input
+        className="chip-input"
+        value={draft}
+        placeholder="+ other"
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if ((e.key === 'Enter' || e.key === ',') && draft.trim()) {
+            e.preventDefault()
+            const v = draft.trim().toUpperCase()
+            if (!value.includes(v)) onChange([...value, v])
+            setDraft('')
+          }
+        }}
+        onBlur={() => {
+          const v = draft.trim().toUpperCase()
+          if (v && !value.includes(v)) onChange([...value, v])
+          setDraft('')
+        }}
+      />
+    </div>
+  )
+}
+
+export function newPlayer(p: Partial<Player> = {}): Player {
+  return { id: uid(), firstName: '', lastName: '', number: '', positions: [], photoId: null, ...p }
+}
+
+export function usedByMap(project: Project): Map<string, string> {
+  const m = new Map<string, string>()
+  for (const p of project.players) if (p.photoId) m.set(p.photoId, `${p.firstName} ${p.lastName}`.trim() || `#${p.number}` || 'Player')
+  for (const s of project.staff) if (s.photoId) m.set(s.photoId, `${s.firstName} ${s.lastName}`.trim() || 'Staff')
+  return m
+}
+
+export function RosterStep({
+  project,
+  photos,
+  setPlayers,
+  assignPhoto,
+}: {
+  project: Project
+  photos: PhotoAsset[]
+  setPlayers: (fn: (p: Player[]) => Player[]) => void
+  assignPhoto: (kind: 'player' | 'staff', personId: string, photoId: string | null) => void
+}) {
+  const [picking, setPicking] = useState<string | null>(null)
+  const [paste, setPaste] = useState<string | null>(null)
+  const [msg, setMsg] = useState('')
+  const usedBy = usedByMap(project)
+  const photoById = new Map(photos.map((p) => [p.id, p]))
+  const update = (id: string, patch: Partial<Player>) => setPlayers((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)))
+  const dupNumbers = new Set(
+    project.players
+      .map((p) => p.number.trim())
+      .filter((n, i, a) => n && a.indexOf(n) !== i),
+  )
+
+  const runAutoMatch = () => {
+    const m = autoMatch(project.players, photos.filter((p) => !usedBy.has(p.id)))
+    setPlayers((ps) => ps.map((p) => (m.has(p.id) ? { ...p, photoId: m.get(p.id)! } : p)))
+    setMsg(m.size ? `Matched ${m.size} photo${m.size > 1 ? 's' : ''} by filename.` : 'No filename matches found — drag photos onto rows instead.')
+  }
+
+  const fromPhotos = () => {
+    const free = photos.filter((p) => !usedBy.has(p.id))
+    setPlayers((ps) => [...ps, ...free.map((ph) => newPlayer({ ...guessFromFilename(ph.name), photoId: ph.id }))])
+    setMsg(`Added ${free.length} row${free.length === 1 ? '' : 's'} from unassigned photos.`)
+  }
+
+  return (
+    <div className="step roster-step">
+      <div className="roster-main">
+        <h2>Roster</h2>
+        <p className="lead">Enter each player, then match a photo to every row — drag from the tray, click the photo slot, or auto-match by filename.</p>
+        <div className="toolbar">
+          <button className="btn primary" onClick={() => setPlayers((ps) => [...ps, newPlayer()])}>
+            + Add player
+          </button>
+          <button className="btn" onClick={() => setPaste('')}>
+            Paste from spreadsheet
+          </button>
+          <button className="btn" onClick={runAutoMatch} disabled={!photos.length || !project.players.length}>
+            Auto-match photos
+          </button>
+          <button className="btn" onClick={fromPhotos} disabled={!photos.some((p) => !usedBy.has(p.id))}>
+            Create rows from photos
+          </button>
+          <span className="muted small">{project.players.length} players</span>
+        </div>
+        {msg && <p className="info small">{msg}</p>}
+        <div className="table-wrap">
+          <table className="roster-table">
+            <thead>
+              <tr>
+                <th>Photo</th>
+                <th>#</th>
+                <th>First name</th>
+                <th>Last name</th>
+                <th>Position(s)</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {project.players.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    <PhotoSlot
+                      photo={p.photoId ? photoById.get(p.photoId) ?? null : null}
+                      project={project}
+                      onDropPhoto={(id) => assignPhoto('player', p.id, id)}
+                      onClick={() => setPicking(p.id)}
+                      onClear={() => assignPhoto('player', p.id, null)}
+                    />
+                  </td>
+                  <td>
+                    <input
+                      className={'num' + (dupNumbers.has(p.number.trim()) ? ' invalid' : '')}
+                      value={p.number}
+                      inputMode="numeric"
+                      maxLength={3}
+                      onChange={(e) => update(p.id, { number: e.target.value.replace(/[^0-9]/g, '') })}
+                      title={dupNumbers.has(p.number.trim()) ? 'Duplicate jersey number' : ''}
+                    />
+                  </td>
+                  <td>
+                    <input value={p.firstName} onChange={(e) => update(p.id, { firstName: e.target.value })} />
+                  </td>
+                  <td>
+                    <input value={p.lastName} onChange={(e) => update(p.id, { lastName: e.target.value })} />
+                  </td>
+                  <td>
+                    <PositionEditor value={p.positions} onChange={(positions) => update(p.id, { positions })} />
+                  </td>
+                  <td>
+                    <button className="icon-btn" aria-label="Delete player" onClick={() => setPlayers((ps) => ps.filter((x) => x.id !== p.id))}>
+                      🗑
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {!project.players.length && (
+                <tr>
+                  <td colSpan={6} className="empty">
+                    No players yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <PhotoTray photos={photos} project={project} usedBy={usedBy} />
+
+      {picking && (
+        <PhotoPicker
+          photos={photos}
+          project={project}
+          usedBy={usedBy}
+          onClose={() => setPicking(null)}
+          onPick={(id) => {
+            assignPhoto('player', picking, id)
+            setPicking(null)
+          }}
+        />
+      )}
+      {paste !== null && (
+        <Modal title="Paste roster" onClose={() => setPaste(null)} wide>
+          <p className="muted small">
+            One player per line. Columns can be tab- or comma-separated, e.g. <code>10, Jane, Smith, MID/FWD</code> or <code>7	Alex Morgan	FWD</code>.
+          </p>
+          <textarea rows={12} value={paste} onChange={(e) => setPaste(e.target.value)} autoFocus />
+          <div className="inline">
+            <span className="muted small">{parseRosterText(paste).length} players detected</span>
+            <button
+              className="btn primary"
+              onClick={() => {
+                const rows = parseRosterText(paste)
+                setPlayers((ps) => [...ps, ...rows.map((r) => newPlayer(r))])
+                setPaste(null)
+              }}
+            >
+              Add players
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}

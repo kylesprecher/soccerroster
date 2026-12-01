@@ -1,0 +1,127 @@
+export interface Box {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** Result of analysing a photo: where the face is and a person matte. All boxes are in original-image pixels. */
+export interface PhotoAnalysis {
+  face: Box | null
+  /** Midpoint between the eyes, if the detector found it. */
+  eyes: { x: number; y: number } | null
+  person: Box | null
+  /** How the face was located — useful to surface low-confidence crops. */
+  faceSource: 'detector' | 'segmentation' | 'estimate' | 'none'
+  /** PNG whose alpha channel is the person matte (stretched to the full image when drawn). */
+  matte: Blob | null
+}
+
+export interface PhotoAsset {
+  id: string
+  name: string
+  blob: Blob
+  url: string
+  width: number
+  height: number
+  status: 'pending' | 'processing' | 'done' | 'error'
+  error?: string
+  analysis?: PhotoAnalysis
+  /** Manual tweak on top of the automatic uniform crop. */
+  adjust: CropAdjust
+}
+
+/** Manual per-photo tweak applied on top of the automatic uniform crop. */
+export interface CropAdjust {
+  zoom: number // 1 = automatic size
+  dx: number // fraction of frame width
+  dy: number // fraction of frame height
+}
+
+export const DEFAULT_ADJUST: CropAdjust = { zoom: 1, dx: 0, dy: 0 }
+
+export interface Player {
+  id: string
+  firstName: string
+  lastName: string
+  number: string
+  positions: string[]
+  photoId: string | null
+}
+
+export interface Staff {
+  id: string
+  firstName: string
+  lastName: string
+  title: string
+  phone: string
+  email: string
+  photoId: string | null
+}
+
+export interface TeamInfo {
+  clubName: string
+  teamName: string
+  season: string
+  clubLogo: Blob | null
+  clubLogoUrl: string
+  leagueLogo: Blob | null
+  leagueLogoUrl: string
+  eventEnabled: boolean
+  eventName: string
+  eventLocation: string
+  eventDate: string
+}
+
+export type BackgroundMode = 'original' | 'white' | 'logo' | 'custom'
+export type Framing = 'headshot' | 'shoulders' | 'chest'
+
+export interface PhotoSettings {
+  framing: Framing
+  background: BackgroundMode
+  logoColor: string
+  customColor: string
+  gradient: boolean
+}
+
+export type FontStyle = 'condensed' | 'sans' | 'display'
+export type PhotoShape = 'square' | 'rounded' | 'circle'
+export type NumberStyle = 'overlay' | 'badge' | 'inline'
+export type CardStyle = 'band' | 'plain' | 'bordered' | 'filled'
+export type PageTone = 'light' | 'tint' | 'dark'
+export type SortOrder = 'number' | 'lastName' | 'position' | 'entry'
+
+export interface LayoutSpec {
+  fontStyle: FontStyle
+  primary: string
+  secondary: string
+  accent: string
+  pageTone: PageTone
+  photoShape: PhotoShape
+  photoAspect: number // width / height
+  numberStyle: NumberStyle
+  cardStyle: CardStyle
+  nameStyle: 'stacked' | 'single'
+  upperCaseNames: boolean
+  headerBand: boolean
+  sortOrder: SortOrder
+  coverStyle: 'solid' | 'split' | 'light'
+  foldMarks: boolean
+}
+
+export interface InspirationResult {
+  url: string
+  ok: boolean
+  error?: string
+  summary?: string
+}
+
+export interface Project {
+  team: TeamInfo
+  players: Player[]
+  staff: Staff[]
+  photoSettings: PhotoSettings
+  layout: LayoutSpec
+  inspirationUrls: string[]
+  inspirationNotes: string
+}
