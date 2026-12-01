@@ -9,7 +9,8 @@
     "build": "tsc -b && tsc -p tsconfig.server.json && vite build",
     "start": "NODE_ENV=production tsx server/index.ts",
     "typecheck": "tsc -b && tsc -p tsconfig.server.json",
-    "lint": "oxlint"
+    "lint": "oxlint",
+    "build:artifact": "node scripts/build-artifact.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",

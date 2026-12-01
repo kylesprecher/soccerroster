@@ -3,11 +3,28 @@ import type { LayoutSpec, Project } from '../types'
 import { LAYOUT_PRESETS } from '../lib/layouts'
 import { normalizeHex } from '../lib/colors'
 import { ColorInput, Field, Segmented, Swatches } from './common'
+import { inspire, type InspireResult } from '../lib/platform'
 
-interface InspireResponse {
-  layout: Partial<LayoutSpec> & { accentHex?: string; summary?: string }
-  usedAI: boolean
-  sources: { url: string; ok: boolean; error?: string; title?: string }[]
+type InspireResponse = InspireResult
+
+const ALLOWED: Partial<Record<keyof LayoutSpec, readonly unknown[]>> = {
+  fontStyle: ['condensed', 'sans', 'display'],
+  pageTone: ['light', 'tint', 'dark'],
+  photoShape: ['square', 'rounded', 'circle'],
+  numberStyle: ['overlay', 'badge', 'inline'],
+  cardStyle: ['band', 'plain', 'bordered', 'filled'],
+  nameStyle: ['stacked', 'single'],
+  coverStyle: ['solid', 'split', 'light'],
+  upperCaseNames: [true, false],
+  headerBand: [true, false],
+}
+
+/** Keeps only valid layout values from an AI / heuristic suggestion. */
+function sanitizeLayout(spec: Record<string, unknown>): Partial<LayoutSpec> {
+  const out: Record<string, unknown> = {}
+  for (const [k, allowed] of Object.entries(ALLOWED)) if (allowed!.includes(spec[k])) out[k] = spec[k]
+  if (typeof spec.photoAspect === 'number' && Number.isFinite(spec.photoAspect)) out.photoAspect = spec.photoAspect
+  return out as Partial<LayoutSpec>
 }
 
 export function StyleStep({
@@ -36,17 +53,10 @@ export function StyleStep({
     setErr('')
     setResult(null)
     try {
-      const res = await fetch('/api/inspire', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ urls: list, notes: project.inspirationNotes }),
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
-      const r = data as InspireResponse
-      const { accentHex, summary: _s, ...spec } = r.layout
+      const r = await inspire(list, project.inspirationNotes)
+      const { accentHex, summary: _s, ...spec } = r.layout as Partial<LayoutSpec> & { accentHex?: string; summary?: string }
       void _s
-      const patch: Partial<LayoutSpec> = { ...spec }
+      const patch = sanitizeLayout(spec)
       if (patch.photoAspect) patch.photoAspect = Math.min(1, Math.max(0.7, patch.photoAspect))
       // Keep the club's own colours; only borrow the inspiration accent when no logo palette exists.
       const acc = accentHex ? normalizeHex(accentHex) : null
@@ -54,7 +64,8 @@ export function StyleStep({
       setLayout(patch)
       setResult(r)
     } catch (e) {
-      setErr((e as Error).message === 'Failed to fetch' ? 'The layout server is not reachable (run the app with `npm run dev`).' : (e as Error).message)
+      const err = e as { message?: string; code?: string }
+      setErr(err.code === 'not_granted' ? 'Claude access was not allowed for this page.' : err.message || err.code || 'Something went wrong')
     } finally {
       setBusy(false)
     }

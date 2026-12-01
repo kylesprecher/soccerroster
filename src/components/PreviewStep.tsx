@@ -1,6 +1,85 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PhotoAsset, Project } from '../types'
 import { generateTrifold } from '../lib/pdf'
+import { isArtifact, saveFile } from '../lib/platform'
+
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/'
+
+interface PdfJs {
+  GlobalWorkerOptions: { workerSrc: string }
+  getDocument(src: { data: Uint8Array; isEvalSupported?: boolean }): {
+    promise: Promise<{ numPages: number; getPage(n: number): Promise<PdfPage> }>
+  }
+}
+interface PdfPage {
+  getViewport(o: { scale: number }): { width: number; height: number }
+  render(o: { canvasContext: CanvasRenderingContext2D; viewport: unknown }): { promise: Promise<void> }
+}
+
+function loadScript(src: string): Promise<void> {
+  return new Promise((res, rej) => {
+    const el = document.createElement('script')
+    el.src = src
+    el.onload = () => res()
+    el.onerror = () => rej(new Error('Could not load the PDF previewer'))
+    document.head.appendChild(el)
+  })
+}
+
+let pdfjsPromise: Promise<PdfJs> | null = null
+function pdfjs(): Promise<PdfJs> {
+  // The worker script is loaded as a plain script so pdf.js runs it on the main thread
+  // (cross-origin workers aren't allowed inside the artifact sandbox).
+  pdfjsPromise ??= loadScript(PDFJS + 'pdf.min.js')
+    .then(() => loadScript(PDFJS + 'pdf.worker.min.js'))
+    .then(() => {
+      const lib = (window as unknown as { pdfjsLib: PdfJs }).pdfjsLib
+      lib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'
+      return lib
+    })
+  pdfjsPromise.catch(() => (pdfjsPromise = null))
+  return pdfjsPromise
+}
+
+/** Renders each PDF page to a canvas — used where the browser's PDF viewer isn't available. */
+function PdfPages({ bytes }: { bytes: Uint8Array }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const lib = await pdfjs()
+        const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise
+        const host = ref.current
+        if (!host || cancelled) return
+        host.replaceChildren()
+        for (let i = 1; i <= doc.numPages; i++) {
+          const page = await doc.getPage(i)
+          const vp = page.getViewport({ scale: 2 })
+          const c = document.createElement('canvas')
+          c.width = vp.width
+          c.height = vp.height
+          await page.render({ canvasContext: c.getContext('2d')!, viewport: vp }).promise
+          if (cancelled) return
+          const label = document.createElement('p')
+          label.textContent = i === 1 ? 'Page 1 — outside (flap · back · cover)' : 'Page 2 — inside (player grid)'
+          host.append(label, c)
+        }
+      } catch (e) {
+        if (!cancelled) setErr((e as Error).message)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [bytes])
+  return (
+    <div className="pdf-pages" ref={ref}>
+      {err ? <p className="error">{err} — use Download PDF to view it.</p> : <p className="muted">Rendering preview…</p>}
+    </div>
+  )
+}
 
 function checklist(project: Project, photos: PhotoAsset[]): string[] {
   const out: string[] = []
@@ -21,6 +100,8 @@ function checklist(project: Project, photos: PhotoAsset[]): string[] {
 
 export function PreviewStep({ project, photos }: { project: Project; photos: PhotoAsset[] }) {
   const [url, setUrl] = useState('')
+  const [bytes, setBytes] = useState<Uint8Array | null>(null)
+  const [saveMsg, setSaveMsg] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [stale, setStale] = useState(true)
@@ -31,8 +112,9 @@ export function PreviewStep({ project, photos }: { project: Project; photos: Pho
     setBusy(true)
     setErr('')
     try {
-      const bytes = await generateTrifold(project, photos)
-      const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' })
+      const out = await generateTrifold(project, photos)
+      setBytes(out)
+      const blob = new Blob([out as BlobPart], { type: 'application/pdf' })
       setUrl((old) => {
         if (old) URL.revokeObjectURL(old)
         return URL.createObjectURL(blob)
@@ -65,11 +147,23 @@ export function PreviewStep({ project, photos }: { project: Project; photos: Pho
           <button className="btn primary" onClick={generate} disabled={busy}>
             {busy ? 'Building PDF…' : stale && url ? 'Update preview' : 'Regenerate PDF'}
           </button>
-          {url && (
-            <a className="btn" href={url} download={fileName}>
+          {bytes && (
+            <button
+              className="btn"
+              onClick={async () => {
+                setSaveMsg('')
+                try {
+                  const ok = await saveFile(fileName, new Blob([bytes as BlobPart], { type: 'application/pdf' }))
+                  if (!ok) setSaveMsg('Download cancelled.')
+                } catch (e) {
+                  setSaveMsg((e as Error).message)
+                }
+              }}
+            >
               ⬇ Download PDF
-            </a>
+            </button>
           )}
+          {saveMsg && <span className="muted small">{saveMsg}</span>}
         </div>
         {stale && url && !busy && <p className="warn small">Changes since this preview — click “Update preview”.</p>}
         {err && <p className="error">{err}</p>}
@@ -94,7 +188,13 @@ export function PreviewStep({ project, photos }: { project: Project; photos: Pho
         </div>
       </div>
       <div className="preview-frame">
-        {url ? <iframe title="Roster PDF preview" src={url} /> : <div className="placeholder">{busy ? 'Building your trifold…' : 'No preview yet'}</div>}
+        {isArtifact && bytes ? (
+          <PdfPages bytes={bytes} />
+        ) : url ? (
+          <iframe title="Roster PDF preview" src={url} />
+        ) : (
+          <div className="placeholder">{busy ? 'Building your trifold…' : 'No preview yet'}</div>
+        )}
       </div>
     </div>
   )

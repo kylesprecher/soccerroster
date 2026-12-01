@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DEFAULT_ADJUST, type CropAdjust, type LayoutSpec, type PhotoAsset, type PhotoSettings, type Player, type Project, type Staff, type TeamInfo } from './types'
 import { newProject } from './lib/layouts'
-import { analyzePhoto, decodeImage } from './lib/vision'
+import { analyzePhoto } from './lib/vision'
 import { extractPalette } from './lib/colors'
-import * as store from './lib/store'
+import { getBackend, type Backend } from './lib/store'
+import { downscaleImage } from './lib/vision'
 import { uid } from './components/common'
 import { TeamStep } from './components/TeamStep'
 import { PhotosStep } from './components/PhotosStep'
@@ -35,12 +36,16 @@ export default function App() {
   }, [photos])
 
   // ---------- Persistence ----------
+  const backendRef = useRef<Backend | null>(null)
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved')
   useEffect(() => {
     ;(async () => {
       try {
-        const [p, ph] = await Promise.all([store.loadProject(), store.loadPhotos()])
+        const backend = await getBackend()
+        backendRef.current = backend
+        const { project: p, photos: ph } = await backend.load()
         if (p) setProjectState({ ...newProject(), ...p, team: { ...newProject().team, ...p.team }, layout: { ...newProject().layout, ...p.layout } })
-        if (ph.length) setPhotos(ph.map((x) => ({ ...x, adjust: x.adjust ?? { ...DEFAULT_ADJUST } })))
+        if (ph.length) setPhotos(ph)
       } catch (e) {
         console.warn('Could not restore saved work', e)
       } finally {
@@ -49,11 +54,23 @@ export default function App() {
     })()
   }, [])
 
+  // Debounced, serialised saves of the whole state.
+  const saveChain = useRef(Promise.resolve())
   useEffect(() => {
-    if (!loaded) return
-    const t = setTimeout(() => store.saveProject(project).catch((e) => console.warn('save failed', e)), 400)
+    if (!loaded || !backendRef.current) return
+    const backend = backendRef.current
+    const t = setTimeout(() => {
+      setSaveState('saving')
+      saveChain.current = saveChain.current
+        .then(() => backend.persist(project, photos))
+        .then(() => setSaveState('saved'))
+        .catch((e) => {
+          console.warn('save failed', e)
+          setSaveState('error')
+        })
+    }, 700)
     return () => clearTimeout(t)
-  }, [project, loaded])
+  }, [project, photos, loaded])
 
   const setProject = useCallback((fn: (p: Project) => Project) => setProjectState(fn), [])
   const setTeam = (patch: Partial<TeamInfo>) => setProject((p) => ({ ...p, team: { ...p.team, ...patch } }))
@@ -100,13 +117,8 @@ export default function App() {
   }, [palette, loaded, setProject])
 
   // ---------- Photos ----------
-  const updatePhoto = useCallback((id: string, patch: Partial<PhotoAsset>, persist = true) => {
-    setPhotos((ps) => {
-      const next = ps.map((p) => (p.id === id ? { ...p, ...patch } : p))
-      const changed = next.find((p) => p.id === id)
-      if (persist && changed) store.savePhoto(changed).catch(() => {})
-      return next
-    })
+  const updatePhoto = useCallback((id: string, patch: Partial<PhotoAsset>) => {
+    setPhotos((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)))
   }, [])
 
   const processing = useRef(false)
@@ -117,7 +129,7 @@ export default function App() {
       for (;;) {
         const next = photosRef.current.find((p) => p.status === 'pending')
         if (!next) break
-        updatePhoto(next.id, { status: 'processing' }, false)
+        updatePhoto(next.id, { status: 'processing' })
         try {
           const { analysis, width, height } = await analyzePhoto(next.blob)
           updatePhoto(next.id, { status: 'done', analysis, width, height })
@@ -143,23 +155,22 @@ export default function App() {
     const added: PhotoAsset[] = []
     for (const f of files) {
       try {
-        const bmp = await decodeImage(f)
+        // Keep a print-quality copy (≤2400px) rather than multi-megapixel originals.
+        const { blob, width, height } = await downscaleImage(f, 2400)
         added.push({
           id: uid(),
           name: f.name,
-          blob: f,
-          url: URL.createObjectURL(f),
-          width: bmp.width,
-          height: bmp.height,
+          blob,
+          url: URL.createObjectURL(blob),
+          width,
+          height,
           status: 'pending',
           adjust: { ...DEFAULT_ADJUST },
         })
-        bmp.close()
       } catch {
         console.warn('Unsupported image', f.name)
       }
     }
-    added.forEach((p) => store.savePhoto(p).catch(() => {}))
     setPhotos((ps) => [...ps, ...added])
   }
 
@@ -169,7 +180,6 @@ export default function App() {
       if (p) URL.revokeObjectURL(p.url)
       return ps.filter((x) => x.id !== id)
     })
-    store.deletePhoto(id).catch(() => {})
     setProject((p) => ({
       ...p,
       players: p.players.map((x) => (x.photoId === id ? { ...x, photoId: null } : x)),
@@ -192,9 +202,16 @@ export default function App() {
 
   const setAdjust = (id: string, adjust: CropAdjust) => updatePhoto(id, { adjust })
 
+  const [confirmReset, setConfirmReset] = useState(false)
   const resetAll = async () => {
-    if (!confirm('Start over? This clears the roster, photos and settings saved in this browser.')) return
-    await store.clearAll()
+    if (!confirmReset) {
+      setConfirmReset(true)
+      setTimeout(() => setConfirmReset(false), 4000)
+      return
+    }
+    setConfirmReset(false)
+    await saveChain.current
+    await backendRef.current?.clear().catch(() => {})
     photos.forEach((p) => URL.revokeObjectURL(p.url))
     setPhotos([])
     setProjectState(newProject())
@@ -226,8 +243,11 @@ export default function App() {
             </button>
           ))}
         </nav>
+        <span className="save-state small" title={backendRef.current ? `Saved in ${backendRef.current.where}` : ''}>
+          {saveState === 'saving' ? 'Saving…' : saveState === 'error' ? '⚠ Not saved' : backendRef.current ? `✓ Saved to ${backendRef.current.where}` : ''}
+        </span>
         <button className="link-btn small" onClick={resetAll}>
-          Start over
+          {confirmReset ? 'Click again to erase everything' : 'Start over'}
         </button>
       </header>
       <main>

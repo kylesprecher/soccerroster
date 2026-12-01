@@ -16,6 +16,7 @@
   background: var(--bg);
   font-size: 14px;
   line-height: 1.45;
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); }
@@ -33,7 +34,8 @@ code { background: #eef1f5; padding: 1px 4px; border-radius: 4px; }
 .app { min-height: 100vh; display: flex; flex-direction: column; }
 .topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 20px; padding: 10px 20px; background: var(--brand); color: #fff; flex-wrap: wrap; }
 .topbar .muted { color: #b8c4d6; display: block; }
-.topbar .link-btn { color: #cdd6e4; margin-left: auto; }
+.topbar .link-btn { color: #cdd6e4; }
+.save-state { margin-left: auto; color: #b8c4d6; }
 .brand { display: flex; gap: 10px; align-items: center; }
 .logo-mark { font-size: 24px; }
 .steps { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -174,3 +176,7 @@ input.invalid { border-color: var(--danger); background: #fff4f2; }
   .tray { position: static; max-height: none; }
   main { padding: 16px; }
 }
+
+.pdf-pages { height: 100%; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.pdf-pages p { color: #e4e7ec; margin: 8px 0 0; font-size: 12.5px; }
+.pdf-pages canvas { width: 100%; height: auto; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.35); }

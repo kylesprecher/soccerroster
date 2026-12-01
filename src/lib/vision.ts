@@ -1,6 +1,7 @@
 import { FaceDetector, FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision'
 import type { Box, PhotoAnalysis } from '../types'
 import { guidedFilter, keepComponent, upsampleBilinear } from './matte'
+import { isArtifact } from './platform'
 
 // WASM is served by the app (copied from node_modules on install); models come from Google's CORS-enabled CDN.
 const WASM_BASE = new URL(`${import.meta.env.BASE_URL}mediapipe`, window.location.href).toString()
@@ -19,16 +20,39 @@ interface Models {
 
 let modelsPromise: Promise<Models> | null = null
 
+/**
+ * Inside a claude.ai Artifact other hosts are unreachable, so the models ship with the page
+ * (the 16 MB segmenter is split in two to stay under the per-file limit).
+ */
+async function localModel(parts: string[]): Promise<Uint8Array> {
+  const bufs = await Promise.all(
+    parts.map(async (p) => {
+      const r = await fetch(new URL(`${import.meta.env.BASE_URL}models/${p}`, window.location.href))
+      if (!r.ok) throw new Error(`Missing model file ${p}`)
+      return new Uint8Array(await r.arrayBuffer())
+    }),
+  )
+  const out = new Uint8Array(bufs.reduce((a, b) => a + b.length, 0))
+  let o = 0
+  for (const b of bufs) {
+    out.set(b, o)
+    o += b.length
+  }
+  return out
+}
+
 async function createModels(delegate: 'GPU' | 'CPU'): Promise<Models> {
   const fileset = await FilesetResolver.forVisionTasks(WASM_BASE)
+  const faceAsset = isArtifact ? { modelAssetBuffer: await localModel(['face-model.wasm']) } : { modelAssetPath: FACE_MODEL }
+  const segAsset = isArtifact ? { modelAssetBuffer: await localModel(['seg-model.1.wasm', 'seg-model.2.wasm']) } : { modelAssetPath: SEG_MODEL }
   const [face, seg] = await Promise.all([
     FaceDetector.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: FACE_MODEL, delegate },
+      baseOptions: { ...faceAsset, delegate },
       runningMode: 'IMAGE',
       minDetectionConfidence: 0.4,
     }),
     ImageSegmenter.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: SEG_MODEL, delegate },
+      baseOptions: { ...segAsset, delegate },
       runningMode: 'IMAGE',
       outputConfidenceMasks: true,
       outputCategoryMask: false,
@@ -252,4 +276,25 @@ export async function analyzePhoto(blob: Blob): Promise<{ analysis: PhotoAnalysi
       matte,
     },
   }
+}
+
+/** Re-encodes an image as a JPEG no larger than `maxSide` (keeps small images untouched). */
+export async function downscaleImage(file: Blob, maxSide: number): Promise<{ blob: Blob; width: number; height: number }> {
+  const bmp = await decodeImage(file)
+  const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height))
+  if (k === 1 && (file.type === 'image/jpeg' || file.type === 'image/png') && file.size < 6_000_000) {
+    const r = { blob: file, width: bmp.width, height: bmp.height }
+    bmp.close()
+    return r
+  }
+  const c = document.createElement('canvas')
+  c.width = Math.round(bmp.width * k)
+  c.height = Math.round(bmp.height * k)
+  const ctx = c.getContext('2d')!
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(bmp, 0, 0, c.width, c.height)
+  bmp.close()
+  const blob = await new Promise<Blob | null>((res) => c.toBlob(res, 'image/jpeg', 0.92))
+  if (!blob) throw new Error('Could not read image')
+  return { blob, width: c.width, height: c.height }
 }

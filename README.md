@@ -17,7 +17,18 @@ A web app that turns player photos and a roster into a print-ready **US Letter t
 
 Work is saved automatically in the browser (IndexedDB). Photos never leave your computer.
 
-## Running it
+## Using it (claude.ai Artifact)
+
+The app is published as a private claude.ai Artifact: <https://claude.ai/artifact/EQMiex8ztjcMs69eRV7Vb8>. Sign in to Claude and open that link (it works on a phone too). Running there:
+
+- Your roster, photos, logos and settings are saved to your Claude account and sync between devices. The top bar shows "Saved to your Claude account".
+- **Download PDF** goes through Claude's file-save prompt.
+- **Generate layout from links** reads the pages with your Parallel Search connector and asks Claude for a matching layout. Claude asks you to allow each the first time.
+- Logos are uploaded as files (the in-app "paste an image link" option is only available when running the app yourself).
+
+To publish an update, run `npm run build:artifact` and republish `dist-artifact/index.html` with the files under `dist-artifact/` to the same artifact.
+
+## Running it yourself
 
 ```bash
 npm install

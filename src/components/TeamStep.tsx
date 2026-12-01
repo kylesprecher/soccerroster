@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Project, TeamInfo } from '../types'
 import { Field, Swatches, fetchImageFromUrl, normalizeImageBlob } from './common'
+import { isArtifact } from '../lib/platform'
 
 function LogoInput({
   label,
@@ -50,12 +51,12 @@ function LogoInput({
             }}
           />
         </label>
-        <div className="inline">
+        {!isArtifact && <div className="inline">
           <input type="url" placeholder="…or paste an image link" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && loadLink()} />
           <button className="btn small" onClick={loadLink} disabled={busy}>
             {busy ? 'Loading…' : 'Fetch'}
           </button>
-        </div>
+        </div>}
         {err && <span className="error">{err}</span>}
         {blob && (
           <button className="link-btn" onClick={() => onChange(null, '')}>
