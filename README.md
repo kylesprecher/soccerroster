@@ -52,3 +52,7 @@ Print US Letter, landscape, at actual size (100%), double-sided with **flip on s
 ## Tech
 
 React + TypeScript + Vite, `pdf-lib` with embedded Barlow / Barlow Condensed / Bebas Neue fonts (SIL OFL, in `public/fonts`), and `@mediapipe/tasks-vision` (face detector + multiclass selfie segmenter). The WASM is served locally and the models load from Google's CDN on first use. Express handles the server.
+
+## Hosting (durable URL)
+
+`render.yaml` is a [Render](https://render.com) Blueprint. In Render choose **New → Blueprint**, connect this GitHub repo and pick the branch to deploy. The app is then available at `https://<service-name>.onrender.com` and redeploys automatically on every push to that branch. On the free plan the service sleeps when idle, so the first visit after a while takes about a minute.
