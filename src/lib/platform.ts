@@ -75,7 +75,7 @@ const LAYOUT_SCHEMA_TEXT = `{
   "photoAspect": number,                               // portrait width/height between 0.7 and 1.0
   "numberStyle": "overlay" | "badge" | "inline",      // overlay = big number over the photo; badge = small circle; inline = beside the name
   "cardStyle": "band" | "plain" | "bordered" | "filled", // band = solid colour strip under the photo holding the name
-  "nameStyle": "stacked" | "single",                  // stacked = small first name above big last name
+  "nameStyle": "stacked" | "stackedFirst" | "single", // stacked = small first above big last; stackedFirst = big first above small last
   "upperCaseNames": boolean,
   "headerBand": boolean,
   "coverStyle": "solid" | "split" | "light",

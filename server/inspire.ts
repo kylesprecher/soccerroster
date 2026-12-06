@@ -11,7 +11,7 @@ const LayoutSuggestion = z.object({
   photoAspect: z.number().describe('Portrait width/height ratio, between 0.7 and 1.0'),
   numberStyle: z.enum(['overlay', 'badge', 'inline']).describe('overlay = large number printed over the photo; badge = small circle badge; inline = number next to the name'),
   cardStyle: z.enum(['band', 'plain', 'bordered', 'filled']).describe('band = solid colour strip under the photo containing the name'),
-  nameStyle: z.enum(['stacked', 'single']).describe('stacked = small first name above big last name'),
+  nameStyle: z.enum(['stacked', 'stackedFirst', 'single']).describe('stacked = small first name above big last name; stackedFirst = big first name above small last name'),
   upperCaseNames: z.boolean(),
   headerBand: z.boolean().describe('solid colour header strip at the top of each panel'),
   coverStyle: z.enum(['solid', 'split', 'light']),

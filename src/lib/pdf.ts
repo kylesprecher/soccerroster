@@ -258,7 +258,7 @@ function optionalLine(project: Project, p: Player): string {
 }
 
 function textUnits(l: LayoutSpec, extraLine: boolean): number {
-  return (l.nameStyle === 'stacked' ? 34 : 26) + (extraLine ? 9 : 0)
+  return (l.nameStyle === 'single' ? 26 : 34) + (extraLine ? 9 : 0)
 }
 
 function textBlockHeight(units: number, cardW: number): number {
@@ -372,17 +372,22 @@ async function drawPlayerCard(
   if (num && l.numberStyle === 'inline') numPrefix = num + '  '
 
   const s = g.textH / g.units
-  if (l.nameStyle === 'stacked') {
+  if (l.nameStyle !== 'single') {
+    // Stacked: the highlighted name big, the other small. Reading order is kept, so a big last
+    // name sits under a small first name, and a big first name sits above a small last name.
+    const bigFirst = l.nameStyle === 'stackedFirst'
+    const [small, big] = bigFirst ? [last, first] : [first, last]
     const y1 = tTop - 4.5 * s
-    text(page, first, { x: ax, top: y1, size: 7.5 * s, font: fonts.semi, color: sub, maxW, align })
+    const bigTop = bigFirst ? y1 : y1 - 10 * s
+    text(page, small, { x: ax, top: bigFirst ? y1 - 12.5 * s : y1, size: 7.5 * s, font: fonts.semi, color: sub, maxW, align })
     if (numPrefix) {
       const nw = fonts.heavy.widthOfTextAtSize(numPrefix, 12 * s)
-      const total = nw + fonts.heavy.widthOfTextAtSize(last, 12 * s)
+      const total = nw + fonts.heavy.widthOfTextAtSize(big, 12 * s)
       const start = align === 'center' ? ax - Math.min(total, maxW) / 2 : ax
-      text(page, numPrefix, { x: start, top: y1 - 10 * s, size: 12 * s, font: fonts.heavy, color: l.accent })
-      text(page, last, { x: start + nw, top: y1 - 10 * s, size: 12 * s, font: fonts.heavy, color: fg, maxW: maxW - nw })
+      text(page, numPrefix, { x: start, top: bigTop, size: 12 * s, font: fonts.heavy, color: l.accent })
+      text(page, big, { x: start + nw, top: bigTop, size: 12 * s, font: fonts.heavy, color: fg, maxW: maxW - nw })
     } else {
-      text(page, last, { x: ax, top: y1 - 10 * s, size: 12 * s, font: fonts.heavy, color: fg, maxW, align })
+      text(page, big, { x: ax, top: bigTop, size: 12 * s, font: fonts.heavy, color: fg, maxW, align })
     }
     text(page, pos, { x: ax, top: y1 - 22.5 * s, size: 6.5 * s, font: fonts.label, color: l.cardStyle === 'band' ? sub : l.accent === t.page ? sub : mix(l.accent, t.cardText, 0.15), maxW, align })
     if (meta) text(page, meta, { x: ax, top: y1 - 31.5 * s, size: 6 * s, font: fonts.regular, color: sub, maxW, align })

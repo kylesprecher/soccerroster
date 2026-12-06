@@ -15,7 +15,7 @@ const ALLOWED: Partial<Record<keyof LayoutSpec, readonly unknown[]>> = {
   photoShape: ['square', 'rounded', 'circle'],
   numberStyle: ['overlay', 'badge', 'inline'],
   cardStyle: ['band', 'plain', 'bordered', 'filled'],
-  nameStyle: ['stacked', 'single'],
+  nameStyle: ['stacked', 'stackedFirst', 'single'],
   coverStyle: ['solid', 'split', 'light'],
   upperCaseNames: [true, false],
   headerBand: [true, false],
@@ -281,7 +281,8 @@ export function StyleStep({
                   value={l.nameStyle}
                   onChange={(nameStyle) => setLayout({ nameStyle })}
                   options={[
-                    { value: 'stacked', label: 'First / LAST stacked' },
+                    { value: 'stacked', label: 'Big last name' },
+                    { value: 'stackedFirst', label: 'Big first name' },
                     { value: 'single', label: 'One line' },
                   ]}
                 />

@@ -119,7 +119,8 @@ export interface LayoutSpec {
   photoAspect: number // width / height
   numberStyle: NumberStyle
   cardStyle: CardStyle
-  nameStyle: 'stacked' | 'single'
+  /** stacked: small first name over a big last name; stackedFirst: the reverse. */
+  nameStyle: 'stacked' | 'stackedFirst' | 'single'
   upperCaseNames: boolean
   headerBand: boolean
   sortOrder: SortOrder
