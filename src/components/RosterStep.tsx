@@ -12,11 +12,14 @@ export function PhotoSlot({
   onDropPhoto,
   onClick,
   onClear,
+  onDropFile,
   size = 56,
 }: {
   photo: PhotoAsset | null
   project: Project
   onDropPhoto: (photoId: string) => void
+  /** When set, an image file dragged from the computer can be dropped here too. */
+  onDropFile?: (f: File) => void
   onClick: () => void
   onClear: () => void
   size?: number
@@ -26,7 +29,7 @@ export function PhotoSlot({
     <div
       className={'photo-slot' + (over ? ' over' : '') + (photo ? ' filled' : '')}
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes(DRAG_TYPE)) {
+        if (e.dataTransfer.types.includes(DRAG_TYPE) || (onDropFile && e.dataTransfer.types.includes('Files'))) {
           e.preventDefault()
           setOver(true)
         }
@@ -36,7 +39,9 @@ export function PhotoSlot({
         e.preventDefault()
         setOver(false)
         const id = e.dataTransfer.getData(DRAG_TYPE)
-        if (id) onDropPhoto(id)
+        if (id) return onDropPhoto(id)
+        const f = [...e.dataTransfer.files].find((x) => x.type.startsWith('image/'))
+        if (f && onDropFile) onDropFile(f)
       }}
       onClick={onClick}
       title={photo ? 'Click to change photo' : 'Drop a photo here or click to choose'}
@@ -70,16 +75,25 @@ export function PhotoPicker({
   usedBy,
   onPick,
   onClose,
+  onUpload,
 }: {
   photos: PhotoAsset[]
   project: Project
   usedBy: Map<string, string>
   onPick: (id: string) => void
   onClose: () => void
+  /** When set, offers uploading a new photo straight from this dialog. */
+  onUpload?: (f: File) => void
 }) {
   return (
     <Modal title="Choose a photo" onClose={onClose} wide>
-      {!photos.length && <p className="muted">Upload photos on the Photos step first.</p>}
+      {onUpload && (
+        <div className="inline">
+          <UploadButton label="⬆ Upload a new photo" onFile={onUpload} />
+          <span className="muted small">or pick one already uploaded:</span>
+        </div>
+      )}
+      {!photos.length && <p className="muted">{onUpload ? 'No photos uploaded yet.' : 'Upload photos on the Photos step first.'}</p>}
       <div className="picker-grid">
         {photos.map((p) => (
           <button key={p.id} className="picker-item" onClick={() => onPick(p.id)}>
@@ -90,6 +104,25 @@ export function PhotoPicker({
         ))}
       </div>
     </Modal>
+  )
+}
+
+/** A button that opens the file chooser for one image. */
+export function UploadButton({ label, onFile, className = 'btn small' }: { label: string; onFile: (f: File) => void; className?: string }) {
+  return (
+    <label className={className}>
+      {label}
+      <input
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f) onFile(f)
+        }}
+      />
+    </label>
   )
 }
 

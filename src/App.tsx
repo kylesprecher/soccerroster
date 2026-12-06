@@ -165,7 +165,7 @@ export default function App() {
     if (photos.some((p) => p.status === 'pending')) processQueue()
   }, [photos, processQueue])
 
-  const addFiles = async (files: File[]) => {
+  const addFiles = async (files: File[]): Promise<string[]> => {
     const added: PhotoAsset[] = []
     for (const f of files) {
       try {
@@ -186,6 +186,7 @@ export default function App() {
       }
     }
     setPhotos((ps) => [...ps, ...added])
+    return added.map((p) => p.id)
   }
 
   const removePhoto = (id: string) => {
@@ -300,7 +301,7 @@ export default function App() {
               />
             )}
             {step === 'roster' && <RosterStep project={project} photos={photos} setPlayers={setPlayers} assignPhoto={assignPhoto} setRosterFields={(f) => setProject((p) => ({ ...p, rosterFields: { ...p.rosterFields, ...f } }))} />}
-            {step === 'staff' && <StaffStep project={project} photos={photos} setStaff={setStaff} assignPhoto={assignPhoto} />}
+            {step === 'staff' && <StaffStep project={project} photos={photos} setStaff={setStaff} assignPhoto={assignPhoto} addFiles={addFiles} />}
             {step === 'style' && <StyleStep project={project} setLayout={setLayout} setProject={setProject} palette={palette} photos={photos} />}
             {step === 'preview' && <PreviewStep project={project} photos={photos} />}
           </>
