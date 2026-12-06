@@ -210,6 +210,58 @@ function optionalProblem(key: OptionalField, v: string): string {
   return ''
 }
 
+type SortKey = 'photo' | 'number' | 'firstName' | 'lastName'
+
+/** Sorts rows by one column; blank values always go last. */
+function sortRoster(players: Player[], key: SortKey, dir: 1 | -1, photos: PhotoAsset[]): Player[] {
+  const names = new Map(photos.map((p) => [p.id, p.name]))
+  const val = (p: Player): string | number | null => {
+    if (key === 'number') return p.number.trim() ? Number(p.number) : null
+    if (key === 'photo') return p.photoId ? (names.get(p.photoId) ?? '') : null
+    return p[key].trim() || null
+  }
+  const coll = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
+  return [...players].sort((a, b) => {
+    const x = val(a)
+    const y = val(b)
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1
+    const c = typeof x === 'number' && typeof y === 'number' ? x - y : coll.compare(String(x), String(y))
+    if (c) return c * dir
+    // Ties: by last name, then first name.
+    return coll.compare(a.lastName, b.lastName) || coll.compare(a.firstName, b.firstName)
+  })
+}
+
+function SortHeader({
+  label,
+  k,
+  sort,
+  onSort,
+}: {
+  label: string
+  k: SortKey
+  sort: { key: SortKey; dir: 1 | -1 } | null
+  onSort: (k: SortKey) => void
+}) {
+  const on = sort?.key === k
+  const what = k === 'photo' ? 'photo file name (players without a photo last)' : label === '#' ? 'jersey number' : label.toLowerCase()
+  return (
+    <th aria-sort={on ? (sort!.dir === 1 ? 'ascending' : 'descending') : 'none'}>
+      <button
+        type="button"
+        className={'sort-btn' + (on ? ' on' : '')}
+        onClick={() => onSort(k)}
+        title={on && sort!.dir === -1 ? 'Back to the order entered' : `Sort by ${what}`}
+      >
+        {label}
+        <span className="sort-arrow" aria-hidden>
+          {on ? (sort!.dir === 1 ? '▲' : '▼') : '↕'}
+        </span>
+      </button>
+    </th>
+  )
+}
+
 /** What the paste will add, so wrong columns are visible before anything is changed. */
 function PastePreview({ rows }: { rows: ParsedPlayer[] }) {
   if (!rows.length) return null
@@ -285,6 +337,20 @@ export function RosterStep({
   const [picking, setPicking] = useState<string | null>(null)
   const [paste, setPaste] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
+  // Sorting only changes how the table is shown, not the saved order. The order is fixed when a
+  // heading is clicked, so a row doesn't jump away while its name is being typed.
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1; ids: string[] } | null>(null)
+  const sortBy = (key: SortKey) => {
+    const dir: 1 | -1 = sort?.key === key ? (sort.dir === 1 ? -1 : 1) : 1
+    if (sort?.key === key && sort.dir === -1) return setSort(null) // third click: back to the order entered
+    setSort({ key, dir, ids: sortRoster(project.players, key, dir, photos).map((p) => p.id) })
+  }
+  const rows = useMemo(() => {
+    if (!sort) return project.players
+    const pos = new Map(sort.ids.map((id, i) => [id, i]))
+    // Rows added after sorting go at the bottom, in the order they were added.
+    return [...project.players].sort((a, b) => (pos.get(a.id) ?? Infinity) - (pos.get(b.id) ?? Infinity))
+  }, [project.players, sort])
   const parsedPaste = useMemo(() => (paste ? parseRosterText(paste) : []), [paste])
   const usedBy = usedByMap(project)
   const photoById = new Map(photos.map((p) => [p.id, p]))
@@ -326,6 +392,14 @@ export function RosterStep({
             Create rows from photos
           </button>
           <span className="muted small">{project.players.length} players</span>
+          {sort && (
+            <span className="muted small">
+              Sorted for viewing only — the printed order is set in Layout.{' '}
+              <button className="link-btn small" onClick={() => setSort(null)}>
+                Show as entered
+              </button>
+            </span>
+          )}
         </div>
         {msg && <p className="info small">{msg}</p>}
         <FieldsPanel fields={project.rosterFields} onChange={setRosterFields} />
@@ -333,10 +407,10 @@ export function RosterStep({
           <table className="roster-table">
             <thead>
               <tr>
-                <th>Photo</th>
-                <th>#</th>
-                <th>First name</th>
-                <th>Last name</th>
+                <SortHeader label="Photo" k="photo" sort={sort} onSort={sortBy} />
+                <SortHeader label="#" k="number" sort={sort} onSort={sortBy} />
+                <SortHeader label="First name" k="firstName" sort={sort} onSort={sortBy} />
+                <SortHeader label="Last name" k="lastName" sort={sort} onSort={sortBy} />
                 {shownOptional.map((f) => (
                   <th key={f.key}>{f.label}</th>
                 ))}
@@ -345,7 +419,7 @@ export function RosterStep({
               </tr>
             </thead>
             <tbody>
-              {project.players.map((p) => (
+              {rows.map((p) => (
                 <tr key={p.id}>
                   <td>
                     <PhotoSlot

@@ -230,3 +230,8 @@ input.invalid { border-color: var(--danger); background: #fff4f2; }
 }
 .paste-preview { margin: 10px 0; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .paste-preview td { padding: 4px 8px; font-size: 13px; }
+.sort-btn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; font: inherit; color: inherit; white-space: nowrap; }
+.sort-btn:hover, .sort-btn.on { color: var(--ink, #0b2545); }
+.sort-btn:focus-visible { outline: 2px solid var(--accent, #3b82f6); outline-offset: 2px; border-radius: 3px; }
+.sort-arrow { font-size: 10px; opacity: 0.45; }
+.sort-btn.on .sort-arrow { opacity: 1; }
