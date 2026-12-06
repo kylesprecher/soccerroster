@@ -228,3 +228,5 @@ input.invalid { border-color: var(--danger); background: #fff4f2; }
   .style-preview .card-preview h3, .style-preview .card-preview p.muted { display: none; }
   .style-controls { grid-row: 2; }
 }
+.paste-preview { margin: 10px 0; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.paste-preview td { padding: 4px 8px; font-size: 13px; }

@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { OPTIONAL_FIELDS, type OptionalField, type PhotoAsset, type Player, type Project } from '../types'
 import { POSITION_PRESETS } from '../lib/layouts'
-import { autoMatch, guessFromFilename, parseRosterText } from '../lib/match'
+import { autoMatch, guessFromFilename, parseRosterText, type ParsedPlayer } from '../lib/match'
 import { Modal, Portrait, uid } from './common'
 
 const DRAG_TYPE = 'application/x-roster-photo'
@@ -210,6 +210,43 @@ function optionalProblem(key: OptionalField, v: string): string {
   return ''
 }
 
+/** What the paste will add, so wrong columns are visible before anything is changed. */
+function PastePreview({ rows }: { rows: ParsedPlayer[] }) {
+  if (!rows.length) return null
+  const extras = OPTIONAL_FIELDS.filter((f) => rows.some((r) => r[f.key]?.trim()))
+  return (
+    <div className="table-wrap paste-preview">
+      <table className="roster-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>First name</th>
+            <th>Last name</th>
+            {extras.map((f) => (
+              <th key={f.key}>{f.label}</th>
+            ))}
+            <th>Position(s)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.slice(0, 8).map((r, i) => (
+            <tr key={i}>
+              <td>{r.number}</td>
+              <td>{r.firstName}</td>
+              <td>{r.lastName}</td>
+              {extras.map((f) => (
+                <td key={f.key}>{r[f.key]}</td>
+              ))}
+              <td>{r.positions.join(' / ')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length > 8 && <p className="muted small">…and {rows.length - 8} more</p>}
+    </div>
+  )
+}
+
 function OptionalInput({ field, value, onChange }: { field: OptionalField; value: string; onChange: (v: string) => void }) {
   const problem = optionalProblem(field, value)
   const props =
@@ -248,6 +285,7 @@ export function RosterStep({
   const [picking, setPicking] = useState<string | null>(null)
   const [paste, setPaste] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
+  const parsedPaste = useMemo(() => (paste ? parseRosterText(paste) : []), [paste])
   const usedBy = usedByMap(project)
   const photoById = new Map(photos.map((p) => [p.id, p]))
   const update = (id: string, patch: Partial<Player>) => setPlayers((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)))
@@ -299,10 +337,10 @@ export function RosterStep({
                 <th>#</th>
                 <th>First name</th>
                 <th>Last name</th>
-                <th>Position(s)</th>
                 {shownOptional.map((f) => (
                   <th key={f.key}>{f.label}</th>
                 ))}
+                <th>Position(s)</th>
                 <th />
               </tr>
             </thead>
@@ -334,14 +372,14 @@ export function RosterStep({
                   <td>
                     <input value={p.lastName} onChange={(e) => update(p.id, { lastName: e.target.value })} />
                   </td>
-                  <td>
-                    <PositionEditor value={p.positions} onChange={(positions) => update(p.id, { positions })} />
-                  </td>
                   {shownOptional.map((f) => (
                     <td key={f.key}>
                       <OptionalInput field={f.key} value={p[f.key] ?? ''} onChange={(v) => update(p.id, { [f.key]: v })} />
                     </td>
                   ))}
+                  <td>
+                    <PositionEditor value={p.positions} onChange={(positions) => update(p.id, { positions })} />
+                  </td>
                   <td>
                     <button className="icon-btn" aria-label="Delete player" onClick={() => setPlayers((ps) => ps.filter((x) => x.id !== p.id))}>
                       🗑
@@ -377,16 +415,26 @@ export function RosterStep({
       {paste !== null && (
         <Modal title="Paste roster" onClose={() => setPaste(null)} wide>
           <p className="muted small">
-            One player per line. Columns can be tab- or comma-separated, e.g. <code>10, Jane, Smith, MID/FWD</code> or <code>7	Alex Morgan	FWD</code>.
+            Copy rows from a spreadsheet (include the heading row if you have one) or type one player per line, e.g.{' '}
+            <code>10, Jane, Smith, MID/FWD, 10, 2028, 2010, 3.9</code>. Headings like Grade, Class / Grad year, Birth year / DOB and GPA are recognised; other
+            columns are ignored.
           </p>
-          <textarea rows={12} value={paste} onChange={(e) => setPaste(e.target.value)} autoFocus />
+          <textarea rows={8} value={paste} onChange={(e) => setPaste(e.target.value)} autoFocus />
+          <PastePreview rows={parsedPaste} />
           <div className="inline">
-            <span className="muted small">{parseRosterText(paste).length} players detected</span>
+            <span className="muted small">{parsedPaste.length} players detected</span>
             <button
               className="btn primary"
+              disabled={!parsedPaste.length}
               onClick={() => {
-                const rows = parseRosterText(paste)
-                setPlayers((ps) => [...ps, ...rows.map((r) => newPlayer(r))])
+                setPlayers((ps) => [...ps, ...parsedPaste.map((r) => newPlayer(r))])
+                // Show any optional fields that came in with data.
+                const found = OPTIONAL_FIELDS.filter((f) => parsedPaste.some((r) => r[f.key]?.trim()) && !project.rosterFields?.[f.key])
+                if (found.length) setRosterFields(Object.fromEntries(found.map((f) => [f.key, true])))
+                setMsg(
+                  `Added ${parsedPaste.length} player${parsedPaste.length === 1 ? '' : 's'}.` +
+                    (found.length ? ` Turned on ${found.map((f) => f.label).join(', ')} because the paste included them.` : ''),
+                )
                 setPaste(null)
               }}
             >
