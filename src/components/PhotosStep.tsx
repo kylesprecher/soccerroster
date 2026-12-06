@@ -95,9 +95,10 @@ export function CropEditor({
         >
           <Portrait photo={photo} settings={settings} adjust={a} width={W} aspect={aspect} />
           <div className="guide-lines" style={{ top: `${(FRAMING[settings.framing].eyeY + a.dy) * 100}%` }} />
+          <div className="guide-center" aria-hidden />
         </div>
         <div className="crop-controls">
-          <p className="muted small">Drag the photo to reposition. The dashed line is the shared eye line.</p>
+          <p className="muted small">Drag the photo to reposition. The dashed lines mark the eye line and the centre of the frame.</p>
           <Field label={`Zoom ${a.zoom.toFixed(2)}×`}>
             <input type="range" min={0.6} max={2} step={0.01} value={a.zoom} onChange={(e) => onChange({ ...a, zoom: +e.target.value })} />
           </Field>
