@@ -698,7 +698,6 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
       const boxTop = Math.min(y, 1.35 * IN + boxH)
       const boxBg = l.coverStyle === 'solid' ? mix(l.primary, '#ffffff', 0.12) : mix(l.primary, '#ffffff', 0.92)
       rect(page, cx - boxW / 2, boxTop, boxW, boxH, boxBg)
-      rect(page, cx - boxW / 2, boxTop, 3, boxH, l.accent)
       let ly = boxTop - 10
       const ec = textOn(boxBg)
       lines.forEach((ln, i) => {
