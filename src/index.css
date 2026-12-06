@@ -155,7 +155,7 @@ input.invalid { border-color: var(--danger); background: #fff4f2; }
 .picker-item:hover { border-color: var(--brand-2); }
 
 .crop-editor { display: flex; gap: 20px; flex-wrap: wrap; }
-.crop-stage { position: relative; cursor: grab; touch-action: none; user-select: none; }
+.crop-stage { position: relative; align-self: flex-start; cursor: grab; touch-action: none; user-select: none; }
 .crop-stage:active { cursor: grabbing; }
 .guide-lines { position: absolute; left: 0; right: 0; border-top: 1.5px dashed rgba(228,182,26,.95); pointer-events: none; }
 .crop-controls { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 10px; }

@@ -107,6 +107,9 @@ export function CropEditor({
           <Field label="Vertical">
             <input type="range" min={-0.3} max={0.3} step={0.005} value={a.dy} onChange={(e) => onChange({ ...a, dy: +e.target.value })} />
           </Field>
+          <Field label={`Rotate ${(a.rotate ?? 0) > 0 ? '+' : ''}${(a.rotate ?? 0).toFixed(1)}°`} hint="Eyes are levelled automatically; use this only to fine-tune.">
+            <input type="range" min={-15} max={15} step={0.1} value={a.rotate ?? 0} onChange={(e) => onChange({ ...a, rotate: +e.target.value })} />
+          </Field>
           {warn && <p className="warn small">⚠ {warn}</p>}
           <div className="inline">
             <button className="btn" onClick={() => onChange({ ...DEFAULT_ADJUST })}>
@@ -122,6 +125,8 @@ export function CropEditor({
               Face located by: <b>{photo.analysis?.faceSource ?? 'n/a'}</b>
               <br />
               Background matte: <b>{photo.analysis?.matte ? 'yes' : 'no'}</b>
+              <br />
+              Automatic levelling: <b>{(((photo.analysis?.roll ?? 0) * 180) / Math.PI).toFixed(1)}°</b>
             </p>
           </details>
         </div>

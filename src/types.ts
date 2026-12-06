@@ -10,6 +10,12 @@ export interface PhotoAnalysis {
   face: Box | null
   /** Midpoint between the eyes, if the detector found it. */
   eyes: { x: number; y: number } | null
+  /**
+   * Tilt of the eye line in radians (0 = level, positive = the eye on the right of the
+   * image sits lower). Crops rotate by this so every player's eyes are level.
+   * Undefined for photos analysed before rotation support (they get re-analysed).
+   */
+  roll?: number
   person: Box | null
   /** How the face was located — useful to surface low-confidence crops. */
   faceSource: 'detector' | 'segmentation' | 'estimate' | 'none'
@@ -36,9 +42,10 @@ export interface CropAdjust {
   zoom: number // 1 = automatic size
   dx: number // fraction of frame width
   dy: number // fraction of frame height
+  rotate?: number // extra rotation in degrees, on top of the automatic eye-levelling
 }
 
-export const DEFAULT_ADJUST: CropAdjust = { zoom: 1, dx: 0, dy: 0 }
+export const DEFAULT_ADJUST: CropAdjust = { zoom: 1, dx: 0, dy: 0, rotate: 0 }
 
 export interface Player {
   id: string

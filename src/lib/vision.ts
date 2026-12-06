@@ -74,6 +74,7 @@ export function loadModels(): Promise<Models> {
 interface FaceHit {
   box: Box
   eyes: { x: number; y: number } | null
+  roll: number
   score: number
 }
 
@@ -84,13 +85,21 @@ function detectFaces(face: FaceDetector, src: HTMLCanvasElement, offsetX = 0, of
     .map((d) => {
       const b = d.boundingBox!
       const kp = d.keypoints
-      const eyes =
-        kp && kp.length >= 2
-          ? {
-              x: offsetX + (((kp[0].x + kp[1].x) / 2) * src.width) / scale,
-              y: offsetY + (((kp[0].y + kp[1].y) / 2) * src.height) / scale,
-            }
-          : null
+      // Keypoints 0 and 1 are the two eyes (normalised to the detector input).
+      let eyes: FaceHit['eyes'] = null
+      let roll = 0
+      if (kp && kp.length >= 2) {
+        const ax = (kp[0].x * src.width) / scale
+        const ay = (kp[0].y * src.height) / scale
+        const bx = (kp[1].x * src.width) / scale
+        const by = (kp[1].y * src.height) / scale
+        eyes = { x: offsetX + (ax + bx) / 2, y: offsetY + (ay + by) / 2 }
+        // Angle of the line from the eye on the image's left to the one on its right.
+        const [lx, ly, rx, ry] = ax <= bx ? [ax, ay, bx, by] : [bx, by, ax, ay]
+        roll = Math.atan2(ry - ly, rx - lx)
+        // Large angles are more likely a detection error or a deliberate pose than a tilted camera.
+        if (Math.abs(roll) > (30 * Math.PI) / 180) roll = 0
+      }
       return {
         box: {
           x: offsetX + b.originX / scale,
@@ -99,6 +108,7 @@ function detectFaces(face: FaceDetector, src: HTMLCanvasElement, offsetX = 0, of
           h: b.height / scale,
         },
         eyes,
+        roll,
         score: d.categories?.[0]?.score ?? 0,
       }
     })
@@ -208,7 +218,8 @@ export async function analyzePhoto(blob: Blob): Promise<{ analysis: PhotoAnalysi
   }
 
   let faceBoxWork: Box | null = best?.box ?? null
-  let eyesWork = best?.eyes ?? null
+  const eyesWork = best?.eyes ?? null
+  const roll = best?.eyes ? best.roll : 0
 
   // Fall back to the face-skin segmentation class.
   if (!faceBoxWork && faceSkin) {
@@ -271,6 +282,7 @@ export async function analyzePhoto(blob: Blob): Promise<{ analysis: PhotoAnalysi
     analysis: {
       face: scaleBox(faceBoxWork, inv),
       eyes: eyesWork ? { x: eyesWork.x * inv, y: eyesWork.y * inv } : null,
+      roll,
       person: scaleBox(personBox, inv),
       faceSource,
       matte,
