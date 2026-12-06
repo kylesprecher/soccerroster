@@ -91,6 +91,11 @@ function checklist(project: Project, photos: PhotoAsset[]): string[] {
   const nums = project.players.map((p) => p.number.trim()).filter(Boolean)
   const dups = [...new Set(nums.filter((n, i) => nums.indexOf(n) !== i))]
   if (dups.length) out.push(`Duplicate jersey number${dups.length > 1 ? 's' : ''}: ${dups.join(', ')}.`)
+  const shown = project.rosterFields ?? { grade: false, gradYear: false, gpa: false }
+  const badGpa = shown.gpa ? project.players.filter((p) => p.gpa?.trim() && !(Number(p.gpa) >= 0 && Number(p.gpa) <= 5)).length : 0
+  if (badGpa) out.push(`${badGpa} GPA value${badGpa > 1 ? 's look' : ' looks'} wrong (should be 0–5).`)
+  const badYear = shown.gradYear ? project.players.filter((p) => p.gradYear?.trim() && !/^\d{4}$/.test(p.gradYear.trim())).length : 0
+  if (badYear) out.push(`${badYear} graduation year${badYear > 1 ? 's are' : ' is'} not a 4-digit year.`)
   if (!project.team.clubLogo) out.push('No club logo on the cover.')
   if (!project.team.leagueLogo) out.push('No league logo on the cover.')
   const pending = photos.filter((p) => p.status === 'pending' || p.status === 'processing').length

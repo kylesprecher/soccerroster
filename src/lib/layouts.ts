@@ -100,6 +100,7 @@ export function newProject(): Project {
     },
     players: [],
     staff: [],
+    rosterFields: { grade: false, gradYear: false, gpa: false },
     photoSettings: {
       framing: 'shoulders',
       background: 'white',

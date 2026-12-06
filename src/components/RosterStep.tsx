@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { PhotoAsset, Player, Project } from '../types'
+import { OPTIONAL_FIELDS, type OptionalField, type PhotoAsset, type Player, type Project } from '../types'
 import { POSITION_PRESETS } from '../lib/layouts'
 import { autoMatch, guessFromFilename, parseRosterText } from '../lib/match'
 import { Modal, Portrait, uid } from './common'
@@ -173,17 +173,77 @@ export function usedByMap(project: Project): Map<string, string> {
   return m
 }
 
+const ALWAYS_SHOWN = ['Photo', 'Jersey #', 'First name', 'Last name', 'Position(s)']
+
+function FieldsPanel({ fields, onChange }: { fields: Project['rosterFields']; onChange: (f: Partial<Project['rosterFields']>) => void }) {
+  return (
+    <div className="card-box fields-panel">
+      <strong>Fields</strong>
+      <div className="fields-row">
+        {ALWAYS_SHOWN.map((f) => (
+          <label key={f} className="check locked" title="Always shown">
+            <input type="checkbox" checked disabled /> {f}
+          </label>
+        ))}
+        <span className="fields-sep" aria-hidden />
+        {OPTIONAL_FIELDS.map((f) => (
+          <label key={f.key} className="check">
+            <input type="checkbox" checked={fields[f.key]} onChange={(e) => onChange({ [f.key]: e.target.checked })} /> {f.label}
+          </label>
+        ))}
+      </div>
+      <p className="muted small">Optional fields are shown here and printed on the trifold only when ticked. Hiding a field keeps what you typed.</p>
+    </div>
+  )
+}
+
+/** Light validation for the optional fields; returns a message when the value looks wrong. */
+function optionalProblem(key: OptionalField, v: string): string {
+  const t = v.trim()
+  if (!t) return ''
+  if (key === 'gpa') {
+    const n = Number(t)
+    return Number.isFinite(n) && n >= 0 && n <= 5 ? '' : 'GPA should be a number between 0 and 5'
+  }
+  if (key === 'gradYear') return /^\d{4}$/.test(t) ? '' : 'Use a 4-digit year, e.g. 2028'
+  return ''
+}
+
+function OptionalInput({ field, value, onChange }: { field: OptionalField; value: string; onChange: (v: string) => void }) {
+  const problem = optionalProblem(field, value)
+  const props =
+    field === 'gpa'
+      ? { inputMode: 'decimal' as const, maxLength: 4, placeholder: '3.75', clean: (v: string) => v.replace(/[^0-9.]/g, '') }
+      : field === 'gradYear'
+        ? { inputMode: 'numeric' as const, maxLength: 4, placeholder: '2028', clean: (v: string) => v.replace(/[^0-9]/g, '') }
+        : { inputMode: 'text' as const, maxLength: 4, placeholder: '10', clean: (v: string) => v }
+  return (
+    <input
+      className={'short' + (problem ? ' invalid' : '')}
+      value={value}
+      inputMode={props.inputMode}
+      maxLength={props.maxLength}
+      placeholder={props.placeholder}
+      title={problem}
+      onChange={(e) => onChange(props.clean(e.target.value))}
+    />
+  )
+}
+
 export function RosterStep({
   project,
   photos,
   setPlayers,
   assignPhoto,
+  setRosterFields,
 }: {
   project: Project
   photos: PhotoAsset[]
   setPlayers: (fn: (p: Player[]) => Player[]) => void
   assignPhoto: (kind: 'player' | 'staff', personId: string, photoId: string | null) => void
+  setRosterFields: (f: Partial<Project['rosterFields']>) => void
 }) {
+  const shownOptional = OPTIONAL_FIELDS.filter((f) => project.rosterFields?.[f.key])
   const [picking, setPicking] = useState<string | null>(null)
   const [paste, setPaste] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
@@ -229,6 +289,7 @@ export function RosterStep({
           <span className="muted small">{project.players.length} players</span>
         </div>
         {msg && <p className="info small">{msg}</p>}
+        <FieldsPanel fields={project.rosterFields} onChange={setRosterFields} />
         <div className="table-wrap">
           <table className="roster-table">
             <thead>
@@ -238,6 +299,9 @@ export function RosterStep({
                 <th>First name</th>
                 <th>Last name</th>
                 <th>Position(s)</th>
+                {shownOptional.map((f) => (
+                  <th key={f.key}>{f.label}</th>
+                ))}
                 <th />
               </tr>
             </thead>
@@ -272,6 +336,11 @@ export function RosterStep({
                   <td>
                     <PositionEditor value={p.positions} onChange={(positions) => update(p.id, { positions })} />
                   </td>
+                  {shownOptional.map((f) => (
+                    <td key={f.key}>
+                      <OptionalInput field={f.key} value={p[f.key] ?? ''} onChange={(v) => update(p.id, { [f.key]: v })} />
+                    </td>
+                  ))}
                   <td>
                     <button className="icon-btn" aria-label="Delete player" onClick={() => setPlayers((ps) => ps.filter((x) => x.id !== p.id))}>
                       🗑
@@ -281,7 +350,7 @@ export function RosterStep({
               ))}
               {!project.players.length && (
                 <tr>
-                  <td colSpan={6} className="empty">
+                  <td colSpan={6 + shownOptional.length} className="empty">
                     No players yet.
                   </td>
                 </tr>

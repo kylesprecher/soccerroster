@@ -60,6 +60,10 @@ export interface Player {
   number: string
   positions: string[]
   photoId: string | null
+  /** Optional fields, printed only when switched on in `Project.rosterFields`. */
+  grade?: string
+  gradYear?: string
+  gpa?: string
 }
 
 export interface Staff {
@@ -129,8 +133,19 @@ export interface InspirationResult {
   summary?: string
 }
 
+/** Optional roster fields; photo, number, names and positions are always shown. */
+export type OptionalField = 'grade' | 'gradYear' | 'gpa'
+
+export const OPTIONAL_FIELDS: { key: OptionalField; label: string; short: string }[] = [
+  { key: 'grade', label: 'Grade', short: 'GR' },
+  { key: 'gradYear', label: 'Graduation year', short: 'CLASS' },
+  { key: 'gpa', label: 'GPA', short: 'GPA' },
+]
+
 export interface Project {
   team: TeamInfo
+  /** Which optional fields are shown in the roster and printed. */
+  rosterFields: Record<OptionalField, boolean>
   players: Player[]
   staff: Staff[]
   photoSettings: PhotoSettings

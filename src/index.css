@@ -190,3 +190,10 @@ input.invalid { border-color: var(--danger); background: #fff4f2; }
 .version-main { min-width: 0; }
 .ok { color: #1a7f37; }
 .load-error { border-color: #d97706; max-width: 640px; }
+
+/* Roster fields */
+.fields-panel { margin: 10px 0; }
+.fields-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 6px 0 4px; }
+.fields-row .check.locked { opacity: 0.65; cursor: default; }
+.fields-sep { width: 1px; height: 18px; background: var(--line, #d7dde7); }
+.roster-table input.short { width: 64px; }

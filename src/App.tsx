@@ -45,7 +45,7 @@ export default function App() {
   const [showVersions, setShowVersions] = useState(false)
 
   const applyLoaded = useCallback(({ project: p, photos: ph }: Loaded) => {
-    setProjectState(p ? { ...newProject(), ...p, team: { ...newProject().team, ...p.team }, layout: { ...newProject().layout, ...p.layout } } : newProject())
+    setProjectState(p ? { ...newProject(), ...p, team: { ...newProject().team, ...p.team }, layout: { ...newProject().layout, ...p.layout }, rosterFields: { ...newProject().rosterFields, ...p.rosterFields } } : newProject())
     photosRef.current.forEach((x) => URL.revokeObjectURL(x.url))
     // Photos cut out by an older version of the app are analysed again.
     setPhotos(ph.map((x) => (x.status === 'done' && x.analysis && !x.analysis.matteModel ? { ...x, status: 'pending' } : x)))
@@ -299,7 +299,7 @@ export default function App() {
                 modelError={modelError}
               />
             )}
-            {step === 'roster' && <RosterStep project={project} photos={photos} setPlayers={setPlayers} assignPhoto={assignPhoto} />}
+            {step === 'roster' && <RosterStep project={project} photos={photos} setPlayers={setPlayers} assignPhoto={assignPhoto} setRosterFields={(f) => setProject((p) => ({ ...p, rosterFields: { ...p.rosterFields, ...f } }))} />}
             {step === 'staff' && <StaffStep project={project} photos={photos} setStaff={setStaff} assignPhoto={assignPhoto} />}
             {step === 'style' && <StyleStep project={project} setLayout={setLayout} setProject={setProject} palette={palette} />}
             {step === 'preview' && <PreviewStep project={project} photos={photos} />}

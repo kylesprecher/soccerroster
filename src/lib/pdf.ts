@@ -1,6 +1,6 @@
 import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage, type RGB } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
-import { DEFAULT_ADJUST, type LayoutSpec, type PhotoAsset, type Player, type Project, type Staff } from '../types'
+import { DEFAULT_ADJUST, OPTIONAL_FIELDS, type LayoutSpec, type PhotoAsset, type Player, type Project, type Staff } from '../types'
 import { canvasToJpeg, renderPortrait } from './portrait'
 import { hexToRgb, mix, textOn } from './colors'
 import { sortPlayers } from './layouts'
@@ -212,16 +212,40 @@ interface GridPlan {
   gapX: number
   gapY: number
   perPanel: number
+  /** Text block height in design units (scaled to textH). */
+  units: number
 }
 
-function textBlockHeight(l: LayoutSpec, cardW: number): number {
-  const base = Math.min(1, cardW / 110)
-  if (l.cardStyle === 'band') return (l.nameStyle === 'stacked' ? 34 : 26) * Math.max(0.75, base)
-  return (l.nameStyle === 'stacked' ? 34 : 26) * Math.max(0.75, base)
+/** The optional fields switched on for this roster. */
+function shownOptional(project: Project) {
+  return OPTIONAL_FIELDS.filter((f) => project.rosterFields?.[f.key])
+}
+
+/** "Grade 10 · Class of 2028 · GPA 3.85" for the fields switched on (empty values skipped). */
+function optionalLine(project: Project, p: Player): string {
+  const parts: string[] = []
+  for (const f of shownOptional(project)) {
+    const v = (p[f.key] ?? '').trim()
+    if (!v) continue
+    if (f.key === 'grade') parts.push(/grade/i.test(v) ? v : `Grade ${v}`)
+    else if (f.key === 'gradYear') parts.push(`Class of ${v}`)
+    else parts.push(`GPA ${v}`)
+  }
+  const s = parts.join('  ·  ')
+  return project.layout.upperCaseNames ? s.toUpperCase() : s
+}
+
+function textUnits(l: LayoutSpec, extraLine: boolean): number {
+  return (l.nameStyle === 'stacked' ? 34 : 26) + (extraLine ? 9 : 0)
+}
+
+function textBlockHeight(units: number, cardW: number): number {
+  return units * Math.max(0.75, Math.min(1, cardW / 110))
 }
 
 /** Picks the column count that maximises photo size while fitting every player. */
-function planGrid(n: number, innerW: number, innerH: number, l: LayoutSpec): GridPlan {
+function planGrid(n: number, innerW: number, innerH: number, l: LayoutSpec, extraLine: boolean): GridPlan {
+  const units = textUnits(l, extraLine)
   let best: GridPlan | null = null
   for (let cols = 1; cols <= 5; cols++) {
     const perPanel = Math.ceil(n / 3)
@@ -229,7 +253,7 @@ function planGrid(n: number, innerW: number, innerH: number, l: LayoutSpec): Gri
     const gapX = cols > 3 ? 6 : 9
     const gapY = rows > 4 ? 6 : 10
     const cardW = (innerW - gapX * (cols - 1)) / cols
-    const textH = textBlockHeight(l, cardW)
+    const textH = textBlockHeight(units, cardW)
     const rowH = (innerH - gapY * (rows - 1)) / rows
     let photoW = cardW
     let photoH = photoW / l.photoAspect
@@ -238,7 +262,7 @@ function planGrid(n: number, innerW: number, innerH: number, l: LayoutSpec): Gri
       photoW = photoH * l.photoAspect
     }
     if (photoH <= 10) continue
-    const plan = { cols, rows, cardW, photoW, photoH, textH, gapX, gapY, perPanel }
+    const plan = { cols, rows, cardW, photoW, photoH, textH, gapX, gapY, perPanel, units }
     if (!best || photoW * photoH > best.photoW * best.photoH * 1.02) best = plan
   }
   return best!
@@ -268,6 +292,7 @@ async function drawPlayerCard(
   const px = x + (cardW - g.photoW) / 2
   const { first, last } = displayName(p, l.upperCaseNames)
   const pos = p.positions.join(' / ')
+  const meta = optionalLine(project, p)
   const num = p.number.trim()
 
   if (l.cardStyle === 'filled') rect(page, x, top, cardW, cardH, t.card)
@@ -314,7 +339,7 @@ async function drawPlayerCard(
   let numPrefix = ''
   if (num && l.numberStyle === 'inline') numPrefix = num + '  '
 
-  const s = g.textH / (l.nameStyle === 'stacked' ? 34 : 26)
+  const s = g.textH / g.units
   if (l.nameStyle === 'stacked') {
     const y1 = tTop - 4.5 * s
     text(page, first, { x: ax, top: y1, size: 7.5 * s, font: fonts.semi, color: sub, maxW, align })
@@ -328,11 +353,13 @@ async function drawPlayerCard(
       text(page, last, { x: ax, top: y1 - 10 * s, size: 12 * s, font: fonts.heavy, color: fg, maxW, align })
     }
     text(page, pos, { x: ax, top: y1 - 22.5 * s, size: 6.5 * s, font: fonts.label, color: l.cardStyle === 'band' ? sub : l.accent === t.page ? sub : mix(l.accent, t.cardText, 0.15), maxW, align })
+    if (meta) text(page, meta, { x: ax, top: y1 - 31.5 * s, size: 6 * s, font: fonts.regular, color: sub, maxW, align })
   } else {
     const full = `${numPrefix}${first} ${last}`.trim()
     const y1 = tTop - 5 * s
     text(page, full, { x: ax, top: y1, size: 9.5 * s, font: fonts.bold, color: fg, maxW, align })
     text(page, pos, { x: ax, top: y1 - 11.5 * s, size: 6.8 * s, font: fonts.label, color: sub, maxW, align })
+    if (meta) text(page, meta, { x: ax, top: y1 - 20.5 * s, size: 6 * s, font: fonts.regular, color: sub, maxW, align })
   }
 }
 
@@ -395,7 +422,7 @@ async function drawInside(doc: PDFDocument, fonts: Fonts, project: Project, phot
   if (!players.length) {
     text(page, 'Add players to see the roster grid', { x: PW / 2, top: PH / 2, size: 14, font: fonts.semi, color: t.muted, align: 'center' })
   } else {
-    const g = planGrid(players.length, innerW, innerH, l)
+    const g = planGrid(players.length, innerW, innerH, l, shownOptional(project).length > 0)
     // Fill panels as evenly as possible, front to back.
     const counts = [0, 0, 0]
     players.forEach((_, i) => counts[Math.floor(i / g.perPanel)]++)
@@ -441,9 +468,17 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
     const rowH = Math.min(17, (y - margin - 30) / Math.max(1, players.length + 1))
     const fs = Math.min(10, rowH * 0.6)
     const numW = 26
-    const posW = w * 0.3
+    const extras = shownOptional(project)
+    const extraW = (k: string) => (k === 'gradYear' ? 30 : 24)
+    const extrasW = extras.reduce((a, f) => a + extraW(f.key), 0)
+    const posW = w * (extras.length ? 0.2 : 0.3)
+    // Optional columns sit between the name and the positions; extraX holds each column's right edge.
+    const extraX: number[] = []
+    let edge = x + w - posW - extrasW
+    for (const f of extras) extraX.push((edge += extraW(f.key)))
     text(page, '#', { x: x + 4, top: y, size: fs * 0.8, font: fonts.label, color: t.muted })
     text(page, 'PLAYER', { x: x + numW, top: y, size: fs * 0.8, font: fonts.label, color: t.muted })
+    extras.forEach((f, i) => text(page, f.short, { x: extraX[i] - 4, top: y, size: fs * 0.8, font: fonts.label, color: t.muted, align: 'right' }))
     text(page, 'POS', { x: x + w - 4, top: y, size: fs * 0.8, font: fonts.label, color: t.muted, align: 'right' })
     y -= rowH * 0.9
     players.forEach((p, i) => {
@@ -452,7 +487,11 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
       text(page, p.number, { x: x + 4, top, size: fs, font: fonts.bold, color: l.pageTone === 'dark' ? l.accent : l.primary })
       const { first, last } = displayName(p, l.upperCaseNames)
       const name = `${first} ${last}`.trim()
-      text(page, name, { x: x + numW, top, size: fs, font: fonts.semi, color: t.text, maxW: w - numW - posW })
+      text(page, name, { x: x + numW, top, size: fs, font: fonts.semi, color: t.text, maxW: w - numW - posW - extrasW })
+      extras.forEach((f, i) => {
+        const v = (p[f.key] ?? '').trim()
+        if (v) text(page, v, { x: extraX[i] - 4, top, size: fs * 0.85, font: fonts.regular, color: t.text, align: 'right', maxW: extraW(f.key) - 4 })
+      })
       text(page, p.positions.join('/'), { x: x + w - 4, top, size: fs * 0.85, font: fonts.label, color: t.muted, align: 'right', maxW: posW - 6 })
       y -= rowH
     })
