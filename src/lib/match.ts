@@ -69,7 +69,12 @@ type Col = 'number' | 'first' | 'last' | 'name' | 'positions' | 'grade' | 'gradY
 
 /** Recognises a header cell. Unknown headers are skipped rather than guessed. */
 function headerCol(h: string): Col | null {
-  const t = h.toLowerCase().replace(/[^a-z#.]+/g, ' ').trim()
+  // "player_first_name", "Athlete Last Name", "Player #" → the plain heading.
+  const t = h
+    .toLowerCase()
+    .replace(/[^a-z#.]+/g, ' ')
+    .trim()
+    .replace(/^(player|athlete|student|member|participant|child|kid)s?\b\s*(?=\S)/, '')
   if (!t) return null
   if (/^(#|no\.?|num(ber)?|jersey( (no|num(ber)?|#))?|shirt( (no|num(ber)?))?|kit( no)?)$/.test(t)) return 'number'
   if (/^(first( name)?|given( name)?|fname|forename)$/.test(t)) return 'first'
@@ -199,7 +204,7 @@ export function parseRosterText(text: string): ParsedPlayer[] {
         const c = raw.trim()
         if (!c) continue
         let m: RegExpMatchArray | null
-        if (!p.number && (m = c.match(/^#?(\d{1,3})$/)) && !names.length) p.number = m[1]
+        if (!p.number && (m = c.match(/^#?(\d{1,3})$/))) p.number = m[1]
         else if ((m = c.match(/^class\s*of\s*'?(\d{2,4})$/i))) p.gradYear = cleanYear(m[1])
         else if ((m = c.match(/^(?:born|b\.|yob|by)\s*:?\s*(.+)$/i))) p.birthYear = birthYearOf(m[1])
         else if ((m = c.match(/^gpa\s*:?\s*(\d(?:\.\d+)?)$/i))) p.gpa = m[1]
