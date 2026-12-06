@@ -64,6 +64,7 @@ export interface Player {
   grade?: string
   gradYear?: string
   gpa?: string
+  birthYear?: string
 }
 
 export interface Staff {
@@ -134,11 +135,12 @@ export interface InspirationResult {
 }
 
 /** Optional roster fields; photo, number, names and positions are always shown. */
-export type OptionalField = 'grade' | 'gradYear' | 'gpa'
+export type OptionalField = 'grade' | 'gradYear' | 'birthYear' | 'gpa'
 
 export const OPTIONAL_FIELDS: { key: OptionalField; label: string; short: string }[] = [
   { key: 'grade', label: 'Grade', short: 'GR' },
   { key: 'gradYear', label: 'Graduation year', short: 'CLASS' },
+  { key: 'birthYear', label: 'Birth year', short: 'BORN' },
   { key: 'gpa', label: 'GPA', short: 'GPA' },
 ]
 

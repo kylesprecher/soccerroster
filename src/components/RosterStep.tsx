@@ -206,6 +206,7 @@ function optionalProblem(key: OptionalField, v: string): string {
     return Number.isFinite(n) && n >= 0 && n <= 5 ? '' : 'GPA should be a number between 0 and 5'
   }
   if (key === 'gradYear') return /^\d{4}$/.test(t) ? '' : 'Use a 4-digit year, e.g. 2028'
+  if (key === 'birthYear') return /^(19|20)\d{2}$/.test(t) ? '' : 'Use a 4-digit year, e.g. 2010'
   return ''
 }
 
@@ -214,8 +215,8 @@ function OptionalInput({ field, value, onChange }: { field: OptionalField; value
   const props =
     field === 'gpa'
       ? { inputMode: 'decimal' as const, maxLength: 4, placeholder: '3.75', clean: (v: string) => v.replace(/[^0-9.]/g, '') }
-      : field === 'gradYear'
-        ? { inputMode: 'numeric' as const, maxLength: 4, placeholder: '2028', clean: (v: string) => v.replace(/[^0-9]/g, '') }
+      : field === 'gradYear' || field === 'birthYear'
+        ? { inputMode: 'numeric' as const, maxLength: 4, placeholder: field === 'gradYear' ? '2028' : '2010', clean: (v: string) => v.replace(/[^0-9]/g, '') }
         : { inputMode: 'text' as const, maxLength: 4, placeholder: '10', clean: (v: string) => v }
   return (
     <input

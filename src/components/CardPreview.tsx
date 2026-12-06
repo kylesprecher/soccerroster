@@ -12,6 +12,7 @@ const SAMPLE: Player = {
   photoId: null,
   grade: '10',
   gradYear: '2028',
+  birthYear: '2010',
   gpa: '3.9',
 }
 

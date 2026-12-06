@@ -242,7 +242,7 @@ function shownOptional(project: Project) {
   return OPTIONAL_FIELDS.filter((f) => project.rosterFields?.[f.key])
 }
 
-/** "Grade 10 · Class of 2028 · GPA 3.85" for the fields switched on (empty values skipped). */
+/** "Grade 10 · Class of 2028 · Born 2010 · GPA 3.85" for the fields switched on (empty values skipped). */
 function optionalLine(project: Project, p: Player): string {
   const parts: string[] = []
   for (const f of shownOptional(project)) {
@@ -250,6 +250,7 @@ function optionalLine(project: Project, p: Player): string {
     if (!v) continue
     if (f.key === 'grade') parts.push(/grade/i.test(v) ? v : `Grade ${v}`)
     else if (f.key === 'gradYear') parts.push(`Class of ${v}`)
+    else if (f.key === 'birthYear') parts.push(`Born ${v}`)
     else parts.push(`GPA ${v}`)
   }
   const s = parts.join('  ·  ')
@@ -504,7 +505,7 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
     const fs = Math.min(10, rowH * 0.6)
     const numW = 26
     const extras = shownOptional(project)
-    const extraW = (k: string) => (k === 'gradYear' ? 30 : 24)
+    const extraW = (k: string) => (k === 'gradYear' || k === 'birthYear' ? 30 : 24)
     const extrasW = extras.reduce((a, f) => a + extraW(f.key), 0)
     const posW = w * (extras.length ? 0.2 : 0.3)
     // Optional columns sit between the name and the positions; extraX holds each column's right edge.
