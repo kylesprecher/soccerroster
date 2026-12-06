@@ -81,6 +81,44 @@ function PdfPages({ bytes }: { bytes: Uint8Array }) {
   )
 }
 
+const JPG_DPI = 300
+
+/** Marks a browser-made JPEG as `dpi` dots per inch, so printing apps print it at the real size. */
+async function setJpegDpi(blob: Blob, dpi: number): Promise<Blob> {
+  const b = new Uint8Array(await blob.arrayBuffer())
+  // FF D8 FF E0 .. 'JFIF\0': units at byte 13, X density 14–15, Y density 16–17.
+  const jfif = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff && b[3] === 0xe0 && String.fromCharCode(...b.slice(6, 10)) === 'JFIF'
+  if (!jfif) return blob
+  b[13] = 1
+  b[14] = b[16] = dpi >> 8
+  b[15] = b[17] = dpi & 0xff
+  return new Blob([b], { type: 'image/jpeg' })
+}
+
+/** Renders each PDF page to a high-resolution JPG. */
+async function pdfToJpgs(bytes: Uint8Array, onPage: (n: number, total: number) => void): Promise<Blob[]> {
+  const lib = await pdfjs()
+  const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise
+  const out: Blob[] = []
+  for (let i = 1; i <= doc.numPages; i++) {
+    onPage(i, doc.numPages)
+    const page = await doc.getPage(i)
+    const vp = page.getViewport({ scale: JPG_DPI / 72 })
+    const c = document.createElement('canvas')
+    c.width = Math.round(vp.width)
+    c.height = Math.round(vp.height)
+    const ctx = c.getContext('2d')!
+    // JPG has no transparency: start from white paper.
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, c.width, c.height)
+    await page.render({ canvasContext: ctx, viewport: vp }).promise
+    const jpg = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Could not make the image'))), 'image/jpeg', 0.95))
+    out.push(await setJpegDpi(jpg, JPG_DPI))
+    c.width = c.height = 0 // free the memory before the next page
+  }
+  return out
+}
+
 function checklist(project: Project, photos: PhotoAsset[]): string[] {
   const out: string[] = []
   const noPhoto = project.players.filter((p) => !p.photoId).length
@@ -109,6 +147,7 @@ export function PreviewStep({ project, photos }: { project: Project; photos: Pho
   const [url, setUrl] = useState('')
   const [bytes, setBytes] = useState<Uint8Array | null>(null)
   const [saveMsg, setSaveMsg] = useState('')
+  const [jpgBusy, setJpgBusy] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [stale, setStale] = useState(true)
@@ -168,6 +207,31 @@ export function PreviewStep({ project, photos }: { project: Project; photos: Pho
               }}
             >
               ⬇ Download PDF
+            </button>
+          )}
+          {bytes && (
+            <button
+              className="btn"
+              disabled={!!jpgBusy}
+              title={`Each page as a ${JPG_DPI} dpi JPG (${Math.round(11 * JPG_DPI)} × ${Math.round(8.5 * JPG_DPI)} pixels)`}
+              onClick={async () => {
+                setSaveMsg('')
+                try {
+                  const jpgs = await pdfToJpgs(bytes, (n, total) => setJpgBusy(`Making image ${n} of ${total}…`))
+                  setJpgBusy('Saving…')
+                  const base = fileName.replace(/\.pdf$/, '')
+                  const names = ['page 1 outside', 'page 2 inside']
+                  let saved = 0
+                  for (let i = 0; i < jpgs.length; i++) if (await saveFile(`${base} ${names[i] ?? `page ${i + 1}`}.jpg`, jpgs[i])) saved++
+                  setSaveMsg(saved ? `Saved ${saved} JPG image${saved > 1 ? 's' : ''} (${JPG_DPI} dpi).` : 'Download cancelled.')
+                } catch (e) {
+                  setSaveMsg((e as Error).message)
+                } finally {
+                  setJpgBusy('')
+                }
+              }}
+            >
+              {jpgBusy || `⬇ Download JPG images (${JPG_DPI} dpi)`}
             </button>
           )}
           {saveMsg && <span className="muted small">{saveMsg}</span>}
