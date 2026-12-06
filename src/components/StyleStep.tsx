@@ -17,7 +17,7 @@ const ALLOWED: Partial<Record<keyof LayoutSpec, readonly unknown[]>> = {
   numberStyle: ['overlay', 'badge', 'inline'],
   cardStyle: ['band', 'plain', 'bordered', 'filled'],
   nameStyle: ['stacked', 'stackedFirst', 'single'],
-  coverStyle: ['solid', 'split', 'light'],
+  coverStyle: ['solid', 'split', 'light', 'white'],
   upperCaseNames: [true, false],
   headerBand: [true, false],
 }
@@ -308,6 +308,7 @@ export function StyleStep({
                     { value: 'solid', label: 'Solid colour' },
                     { value: 'split', label: 'Split' },
                     { value: 'light', label: 'Light' },
+                    { value: 'white', label: 'White, main-colour text' },
                   ]}
                 />
               </Field>

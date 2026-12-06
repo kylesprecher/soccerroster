@@ -14,7 +14,7 @@ const LayoutSuggestion = z.object({
   nameStyle: z.enum(['stacked', 'stackedFirst', 'single']).describe('stacked = small first name above big last name; stackedFirst = big first name above small last name'),
   upperCaseNames: z.boolean(),
   headerBand: z.boolean().describe('solid colour header strip at the top of each panel'),
-  coverStyle: z.enum(['solid', 'split', 'light']),
+  coverStyle: z.enum(['solid', 'split', 'light', 'white']),
   accentHex: z.string().describe('Accent colour seen in the inspiration, as #rrggbb, or empty string'),
   summary: z.string().describe('One or two sentences on which traits were borrowed from the pages'),
 })

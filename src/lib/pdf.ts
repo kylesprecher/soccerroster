@@ -659,15 +659,16 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
     } else if (l.coverStyle === 'split') {
       rect(page, px, PH, w, PH * 0.58, l.primary)
       rect(page, px, PH - PH * 0.58, w, 5, l.accent)
+    } else if (l.coverStyle === 'white') {
+      // Always white, whatever the page tone.
+      bgCol = '#ffffff'
+      rect(page, px, PH, w, PH, bgCol)
     }
-    const fg = l.coverStyle === 'solid' ? textOn(l.primary) : t.text
-    const topRegionFg = l.coverStyle === 'light' ? t.text : textOn(l.primary)
+    const white = l.coverStyle === 'white'
+    const fg = l.coverStyle === 'solid' ? textOn(l.primary) : white ? l.primary : t.text
+    const topRegionFg = l.coverStyle === 'light' ? t.text : white ? l.primary : textOn(l.primary)
 
     let y = PH - 0.55 * IN
-    if (team.season) {
-      text(page, team.season.toUpperCase(), { x: cx, top: y, size: 9, font: fonts.label, color: mix(topRegionFg, l.coverStyle === 'light' ? t.page : l.primary, 0.25), align: 'center', maxW: w - 60 })
-      y -= 20
-    }
     // Only the team logo goes on the cover (the club logo stands in when there is no team logo).
     // Club and league logos appear together on the back panel.
     const mainLogo = teamLogo ?? clubLogo
@@ -691,7 +692,7 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
     }
     rect(page, cx - 24, y, 48, 2.5, l.accent)
     y -= 18
-    text(page, 'OFFICIAL TEAM ROSTER', { x: cx, top: y, size: 9, font: fonts.label, color: l.coverStyle === 'solid' ? mix(fg, l.primary, 0.2) : t.muted, align: 'center' })
+    text(page, 'OFFICIAL TEAM ROSTER', { x: cx, top: y, size: 9, font: fonts.label, color: l.coverStyle === 'solid' ? mix(fg, l.primary, 0.2) : white ? l.primary : t.muted, align: 'center' })
     y -= 26
 
     if (team.eventEnabled && (team.eventName || team.eventLocation || team.eventDate)) {
@@ -702,12 +703,13 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
       if (team.eventLocation) wrap(fonts.regular, team.eventLocation, 9, boxW - 20).forEach((s) => lines.push({ s, font: fonts.regular, size: 9 }))
       const boxH = lines.reduce((a, ln) => a + ln.size * 1.45, 0) + 18
       const boxTop = Math.min(y, 1.35 * IN + boxH)
-      const boxBg = l.coverStyle === 'solid' ? mix(l.primary, '#ffffff', 0.12) : mix(l.primary, '#ffffff', 0.92)
+      const boxBg = l.coverStyle === 'solid' ? mix(l.primary, '#ffffff', 0.12) : white ? l.primary : mix(l.primary, '#ffffff', 0.92)
       rect(page, cx - boxW / 2, boxTop, boxW, boxH, boxBg)
       let ly = boxTop - 10
-      const ec = textOn(boxBg)
+      // White cover: event text stays white (unless the main colour is too pale to read it on).
+      const ec = white && contrastRatio('#ffffff', boxBg) >= 1.8 ? '#ffffff' : textOn(boxBg)
       lines.forEach((ln, i) => {
-        text(page, ln.s, { x: cx, top: ly, size: ln.size, font: ln.font, color: i === 0 && team.eventName ? ec : mix(ec, boxBg, 0.2), align: 'center', maxW: boxW - 16 })
+        text(page, ln.s, { x: cx, top: ly, size: ln.size, font: ln.font, color: white || (i === 0 && team.eventName) ? ec : mix(ec, boxBg, 0.2), align: 'center', maxW: boxW - 16 })
         ly -= ln.size * 1.45
       })
     }

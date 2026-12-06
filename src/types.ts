@@ -127,7 +127,8 @@ export interface LayoutSpec {
   upperCaseNames: boolean
   headerBand: boolean
   sortOrder: SortOrder
-  coverStyle: 'solid' | 'split' | 'light'
+  /** white: white cover, text in the main colour, event box filled with the main colour. */
+  coverStyle: 'solid' | 'split' | 'light' | 'white'
   foldMarks: boolean
 }
 

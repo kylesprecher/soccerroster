@@ -78,7 +78,7 @@ const LAYOUT_SCHEMA_TEXT = `{
   "nameStyle": "stacked" | "stackedFirst" | "single", // stacked = small first above big last; stackedFirst = big first above small last
   "upperCaseNames": boolean,
   "headerBand": boolean,
-  "coverStyle": "solid" | "split" | "light",
+  "coverStyle": "solid" | "split" | "light" | "white",
   "accentHex": string,                                 // "#rrggbb" accent seen on the pages, or ""
   "summary": string                                    // one or two sentences on what was borrowed
 }`
