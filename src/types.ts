@@ -145,6 +145,15 @@ export const OPTIONAL_FIELDS: { key: OptionalField; label: string; short: string
   { key: 'gpa', label: 'GPA', short: 'GPA' },
 ]
 
+export interface TeamLink {
+  id: string
+  /** Short description, e.g. "Team website" or "Game schedule". */
+  label: string
+  url: string
+}
+
+export const MAX_LINKS = 3
+
 export interface Project {
   team: TeamInfo
   /** Which optional fields are shown in the roster and printed. */
@@ -155,6 +164,8 @@ export interface Project {
   colorPhoto: Blob | null
   players: Player[]
   staff: Staff[]
+  /** Up to 3 links printed under the staff on the back panel. */
+  links: TeamLink[]
   photoSettings: PhotoSettings
   layout: LayoutSpec
   inspirationUrls: string[]

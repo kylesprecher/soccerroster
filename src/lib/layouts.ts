@@ -102,6 +102,7 @@ export function newProject(): Project {
     staff: [],
     rosterFields: { grade: false, gradYear: false, birthYear: false, gpa: false },
     customColors: [],
+    links: [],
     colorPhoto: null,
     photoSettings: {
       framing: 'shoulders',

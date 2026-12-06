@@ -6,6 +6,7 @@ import { ColorInput, Field, Segmented, Swatches } from './common'
 import { inspire, type InspireResult } from '../lib/platform'
 import { ColorPhotoPicker } from './ColorPhotoPicker'
 import { CardPreview } from './CardPreview'
+import { LinksEditor } from './LinksEditor'
 
 type InspireResponse = InspireResult
 
@@ -323,6 +324,8 @@ export function StyleStep({
               </div>
             </div>
           </div>
+
+          <LinksEditor project={project} setProject={setProject} />
         </div>
       </div>
     </div>

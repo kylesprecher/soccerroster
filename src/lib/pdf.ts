@@ -1,4 +1,4 @@
-import { PDFDocument, rgb, type Color, type PDFFont, type PDFImage, type PDFPage, type RGB } from 'pdf-lib'
+import { PDFDocument, PDFName, PDFString, rgb, type Color, type PDFFont, type PDFImage, type PDFPage, type RGB } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import { DEFAULT_ADJUST, OPTIONAL_FIELDS, type LayoutSpec, type PhotoAsset, type Player, type Project, type Staff } from '../types'
 import { backgroundColor, canvasToJpeg, renderPortrait } from './portrait'
@@ -400,6 +400,44 @@ async function drawPlayerCard(
   }
 }
 
+// ---- Links -------------------------------------------------------------------------------
+
+/** Links with a URL, at most 3, with a scheme added where missing. */
+export function printableLinks(project: Project) {
+  return (project.links ?? [])
+    .filter((k) => k.url.trim())
+    .slice(0, 3)
+    .map((k) => ({ label: k.label.trim(), url: fullUrl(k.url) }))
+}
+
+export function fullUrl(u: string): string {
+  const t = u.trim()
+  if (/^(https?:|mailto:|tel:)/i.test(t)) return t
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) return `mailto:${t}`
+  return `https://${t.replace(/^\/+/, '')}`
+}
+
+/** What's printed: no scheme, no "www.", no trailing slash — short enough to type in. */
+export function displayUrl(u: string): string {
+  return u.replace(/^(https?:\/\/|mailto:|tel:)/i, '').replace(/^www\./i, '').replace(/\/$/, '')
+}
+
+/** Makes an area of the page open a URL when the PDF is viewed on screen. */
+function addLinkAnnotation(doc: PDFDocument, page: PDFPage, x: number, y: number, w: number, h: number, url: string) {
+  const annot = doc.context.register(
+    doc.context.obj({
+      Type: 'Annot',
+      Subtype: 'Link',
+      Rect: [x, y, x + w, y + h],
+      Border: [0, 0, 0],
+      A: { Type: 'Action', S: 'URI', URI: PDFString.of(url) },
+    }),
+  )
+  const annots = page.node.lookup(PDFName.of('Annots'))
+  if (annots && 'push' in annots) (annots as unknown as { push(r: unknown): void }).push(annot)
+  else page.node.set(PDFName.of('Annots'), doc.context.obj([annot]))
+}
+
 // ---- Page sections ---------------------------------------------------------------------
 
 function panelBackground(page: PDFPage, t: Theme) {
@@ -546,8 +584,10 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
     const w = FULL - margin * 2
     let y = header(page, fonts, x, w, 'Coaching Staff', '', t, l, margin)
     const staff = project.staff.slice(0, 3)
+    const links = printableLinks(project)
     const footerH = clubLogo || leagueLogo ? 70 : 20
-    const avail = y - margin - footerH
+    const linksH = links.length ? 30 + links.length * 27 : 0
+    const avail = y - margin - footerH - linksH
     if (staff.length) {
       const blockH = Math.min(150, avail / staff.length)
       const photoH = Math.min(blockH - 14, 120)
@@ -574,8 +614,26 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
         if (s.email) text(page, s.email, { x: tx, top: ty, size: 8.5, font: fonts.regular, color: t.muted, maxW: tw })
         y -= blockH
       }
-    } else {
+    } else if (!links.length) {
       text(page, 'Add staff to show contacts here', { x: x + w / 2, top: y - 40, size: 10, font: fonts.regular, color: t.muted, align: 'center' })
+    }
+    // Links sit just above the footer logos, under the staff.
+    if (links.length) {
+      let ly = margin + footerH + linksH
+      text(page, 'LINKS', { x, top: ly, size: 8, font: fonts.label, color: l.pageTone === 'dark' ? l.accent : mix(l.accent, '#000000', 0.25) })
+      page.drawLine({ start: { x, y: ly - 12 }, end: { x: x + w, y: ly - 12 }, thickness: 0.8, color: col(l.accent) })
+      ly -= 21
+      for (const k of links) {
+        const shown = displayUrl(k.url)
+        if (k.label) {
+          text(page, k.label, { x, top: ly, size: 10, font: fonts.semi, color: t.text, maxW: w })
+          text(page, shown, { x, top: ly - 12.5, size: 8.5, font: fonts.regular, color: l.pageTone === 'dark' ? l.accent : mix(l.primary, t.text, 0.2), maxW: w })
+        } else {
+          text(page, shown, { x, top: ly, size: 10, font: fonts.semi, color: t.text, maxW: w })
+        }
+        addLinkAnnotation(doc, page, x, ly - 22, w, 24, k.url)
+        ly -= 27
+      }
     }
     // Footer logos.
     const logos = [clubLogo, leagueLogo].filter(Boolean) as PDFImage[]
