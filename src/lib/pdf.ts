@@ -136,13 +136,18 @@ function text(
   let size = opts.size
   if (opts.maxW) size = fitSize(opts.font, s, opts.maxW, size)
   const w = opts.font.widthOfTextAtSize(s, size)
-  const cap = opts.font.heightAtSize(size, { descender: false }) * 0.78
+  const cap = capH(opts.font, size)
   let x = opts.x
   if (opts.align === 'center') x -= w / 2
   else if (opts.align === 'right') x -= w
   const baseline = opts.top - cap
   page.drawText(s, { x, y: baseline, size, font: opts.font, color: col(opts.color), opacity: opts.opacity })
   return baseline
+}
+
+/** Height from the top of capitals to the baseline, as text() uses it. */
+function capH(font: PDFFont, size: number): number {
+  return font.heightAtSize(size, { descender: false }) * 0.78
 }
 
 function wrap(font: PDFFont, s: string, size: number, maxW: number): string[] {
@@ -549,30 +554,49 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
     const fs = Math.min(10, rowH * 0.6)
     const numW = 26
     const extras = shownOptional(project)
-    const extraW = (k: string) => (k === 'gradYear' || k === 'birthYear' ? 30 : 24)
-    const extrasW = extras.reduce((a, f) => a + extraW(f.key), 0)
-    const posW = w * (extras.length ? 0.2 : 0.3)
-    // Optional columns sit between the name and the positions; extraX holds each column's right edge.
-    const extraX: number[] = []
-    let edge = x + w - posW - extrasW
-    for (const f of extras) extraX.push((edge += extraW(f.key)))
-    text(page, '#', { x: x + 4, top: y, size: fs * 0.8, font: fonts.label, color: t.muted })
-    text(page, 'PLAYER', { x: x + numW, top: y, size: fs * 0.8, font: fonts.label, color: t.muted })
-    extras.forEach((f, i) => text(page, f.short, { x: extraX[i] - 4, top: y, size: fs * 0.8, font: fonts.label, color: t.muted, align: 'right' }))
-    text(page, 'POS', { x: x + w - 4, top: y, size: fs * 0.8, font: fonts.label, color: t.muted, align: 'right' })
+    const headSize = fs * 0.8
+    const valSize = fs * 0.85
+    const gap = 9
+    // Data columns (optional fields, then positions) are sized to their widest entry and packed
+    // against the right edge, so the names get all the remaining width. Each column's heading
+    // and values start on the same vertical line.
+    const cols = [
+      ...extras.map((f) => ({ head: f.short, font: fonts.regular, value: (p: Player) => (p[f.key] ?? '').trim() })),
+      { head: 'POS', font: fonts.label, value: (p: Player) => p.positions.join('/') },
+    ].map((c) => {
+      const widest = Math.max(fonts.label.widthOfTextAtSize(c.head, headSize), ...players.map((p) => c.font.widthOfTextAtSize(c.value(p), valSize)))
+      return { ...c, w: Math.min(widest, w * 0.3) }
+    })
+    let edge = x + w - 4
+    const colX: number[] = []
+    for (let k = cols.length - 1; k >= 0; k--) {
+      edge -= cols[k].w
+      colX[k] = edge
+      edge -= gap
+    }
+    const nameW = edge - (x + numW) + gap - 6
+    // One size for every name, set by the longest, but never below 88% of normal: an unusually
+    // long name shrinks a little more on its own rather than making every name small.
+    const names = players.map((p) => {
+      const { first, last } = displayName(p, l.upperCaseNames)
+      return `${first} ${last}`.trim()
+    })
+    const nameSize = Math.max(fs * 0.88, Math.min(fs, ...names.map((n) => fitSize(fonts.semi, n, nameW, fs))))
+    text(page, '#', { x: x + 4, top: y, size: headSize, font: fonts.label, color: t.muted })
+    text(page, 'PLAYER', { x: x + numW, top: y, size: headSize, font: fonts.label, color: t.muted })
+    cols.forEach((c, k) => text(page, c.head, { x: colX[k], top: y, size: headSize, font: fonts.label, color: t.muted }))
     y -= rowH * 0.9
     players.forEach((p, i) => {
       if (i % 2 === 0) rect(page, x, y + 3, w, rowH, l.pageTone === 'dark' ? mix(t.page, '#ffffff', 0.06) : mix(l.primary, '#ffffff', 0.93))
       const top = y + 3 - (rowH - fs * 0.75) / 2
       text(page, p.number, { x: x + 4, top, size: fs, font: fonts.bold, color: l.pageTone === 'dark' ? l.accent : l.primary })
-      const { first, last } = displayName(p, l.upperCaseNames)
-      const name = `${first} ${last}`.trim()
-      text(page, name, { x: x + numW, top, size: fs, font: fonts.semi, color: t.text, maxW: w - numW - posW - extrasW })
-      extras.forEach((f, i) => {
-        const v = (p[f.key] ?? '').trim()
-        if (v) text(page, v, { x: extraX[i] - 4, top, size: fs * 0.85, font: fonts.regular, color: t.text, align: 'right', maxW: extraW(f.key) - 4 })
+      const baseline = top - capH(fonts.bold, fs)
+      // Names share the number's baseline whatever their size.
+      if (names[i]) page.drawText(names[i], { x: x + numW, y: baseline, size: fitSize(fonts.semi, names[i], nameW, nameSize), font: fonts.semi, color: col(t.text) })
+      cols.forEach((c, k) => {
+        const v = c.value(p)
+        if (v) text(page, v, { x: colX[k], top, size: valSize, font: c.font, color: c.head === 'POS' ? t.muted : t.text, maxW: c.w })
       })
-      text(page, p.positions.join('/'), { x: x + w - 4, top, size: fs * 0.85, font: fonts.label, color: t.muted, align: 'right', maxW: posW - 6 })
       y -= rowH
     })
     if (!players.length) text(page, 'No players yet', { x: x + 4, top: y, size: 10, font: fonts.regular, color: t.muted })
