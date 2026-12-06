@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Project, TeamInfo } from '../types'
-import { Field, Swatches, fetchImageFromUrl, normalizeImageBlob } from './common'
+import { Field, fetchImageFromUrl, normalizeImageBlob } from './common'
 import { isArtifact } from '../lib/platform'
 
 function LogoInput({
@@ -71,12 +71,13 @@ function LogoInput({
 export function TeamStep({
   project,
   setTeam,
-  palette,
+  logoPalettes,
   onUseColor,
 }: {
   project: Project
   setTeam: (patch: Partial<TeamInfo>) => void
-  palette: string[]
+  /** Colours found in each logo, e.g. [{ from: 'Club logo', colors: [...] }]. */
+  logoPalettes: { from: string; colors: string[] }[]
   onUseColor: (role: 'primary' | 'accent', c: string) => void
 }) {
   const t = project.team
@@ -102,18 +103,36 @@ export function TeamStep({
         <LogoInput label="League logo" blob={t.leagueLogo} url={t.leagueLogoUrl} onChange={(b, u) => setTeam({ leagueLogo: b, leagueLogoUrl: u })} />
       </div>
 
-      {palette.length > 0 && (
+      {logoPalettes.some((g) => g.colors.length) && (
         <div className="card-box">
-          <strong>Colours from your {t.clubLogo ? "club" : "team"} logo</strong>
-          <p className="muted small">Click a colour to make it the roster’s main colour, or use the buttons below to set the accent colour.</p>
-          <Swatches colors={palette} value={project.layout.primary} onPick={(c) => onUseColor('primary', c)} />
-          <div className="inline small-gap">
-            {palette.map((c) => (
-              <button key={c} className="btn tiny" onClick={() => onUseColor('accent', c)} style={{ borderColor: c }}>
-                <span className="dot" style={{ background: c }} /> accent
-              </button>
+          <strong>Colours from your logos</strong>
+          <p className="muted small">Pick any colour from the club or team logo as the roster’s main colour or its accent colour.</p>
+          {logoPalettes
+            .filter((g) => g.colors.length)
+            .map((g) => (
+              <div key={g.from} className="logo-palette">
+                <span className="logo-palette-from">{g.from}</span>
+                <div className="logo-palette-colors">
+                  {g.colors.map((c) => {
+                    const isMain = project.layout.primary.toLowerCase() === c.toLowerCase()
+                    const isAccent = project.layout.accent.toLowerCase() === c.toLowerCase()
+                    return (
+                      <div key={c} className="logo-color">
+                        <span className="logo-color-swatch" style={{ background: c }} title={c} />
+                        <div className="logo-color-btns">
+                          <button className={'btn tiny' + (isMain ? ' on' : '')} aria-pressed={isMain} onClick={() => onUseColor('primary', c)}>
+                            {isMain ? '✓ Main' : 'Main'}
+                          </button>
+                          <button className={'btn tiny' + (isAccent ? ' on' : '')} aria-pressed={isAccent} onClick={() => onUseColor('accent', c)}>
+                            {isAccent ? '✓ Accent' : 'Accent'}
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
             ))}
-          </div>
         </div>
       )}
 

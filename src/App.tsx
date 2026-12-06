@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DEFAULT_ADJUST, type CropAdjust, type LayoutSpec, type PhotoAsset, type PhotoSettings, type Player, type Project, type Staff, type TeamInfo } from './types'
 import { newProject } from './lib/layouts'
 import { analyzePhoto } from './lib/vision'
-import { extractPalette } from './lib/colors'
+import { extractPalette, hexToRgb } from './lib/colors'
 import { getBackend, type Backend, type Loaded } from './lib/store'
 import { VersionsPanel } from './components/VersionsPanel'
 import { downscaleImage } from './lib/vision'
@@ -29,7 +29,10 @@ export default function App() {
   const [photos, setPhotos] = useState<PhotoAsset[]>([])
   const [step, setStep] = useState<StepId>('team')
   const [loaded, setLoaded] = useState(false)
-  const [palette, setPalette] = useState<string[]>([])
+  const clubPalette = useLogoPalette(project.team.clubLogo)
+  const teamPalette = useLogoPalette(project.team.teamLogo ?? null)
+  // Every colour from both logos (near-duplicates dropped), offered wherever colours are picked.
+  const palette = useMemo(() => mergePalettes(clubPalette, teamPalette), [clubPalette, teamPalette])
   const [modelError, setModelError] = useState('')
   const photosRef = useRef(photos)
   useEffect(() => {
@@ -92,23 +95,6 @@ export default function App() {
   const setPhotoSettings = (patch: Partial<PhotoSettings>) => setProject((p) => ({ ...p, photoSettings: { ...p.photoSettings, ...patch } }))
   const setPlayers = (fn: (p: Player[]) => Player[]) => setProject((p) => ({ ...p, players: fn(p.players) }))
   const setStaff = (fn: (s: Staff[]) => Staff[]) => setProject((p) => ({ ...p, staff: fn(p.staff) }))
-
-  // ---------- Logo palette ----------
-  // Colours come from the club logo, or the team logo when there is no club logo.
-  const clubLogo = project.team.clubLogo ?? project.team.teamLogo ?? null
-  useEffect(() => {
-    if (!clubLogo) {
-      setPalette([])
-      return
-    }
-    let cancelled = false
-    extractPalette(clubLogo)
-      .then((c) => !cancelled && setPalette(c))
-      .catch(() => !cancelled && setPalette([]))
-    return () => {
-      cancelled = true
-    }
-  }, [clubLogo])
 
   const onUseColor = (role: 'primary' | 'accent', c: string) => {
     if (role === 'primary') {
@@ -287,7 +273,7 @@ export default function App() {
           <p className="muted">Loading your saved work…</p>
         ) : (
           <>
-            {step === 'team' && <TeamStep project={project} setTeam={setTeam} palette={palette} onUseColor={onUseColor} />}
+            {step === 'team' && <TeamStep project={project} setTeam={setTeam} logoPalettes={[{ from: 'Club logo', colors: clubPalette }, { from: 'Team logo', colors: teamPalette }]} onUseColor={onUseColor} />}
             {step === 'photos' && (
               <PhotosStep
                 project={project}
@@ -323,4 +309,37 @@ export default function App() {
       </footer>
     </div>
   )
+}
+
+/** The main colours of a logo, re-read whenever the logo changes. */
+function useLogoPalette(logo: Blob | null): string[] {
+  const [colors, setColors] = useState<string[]>([])
+  useEffect(() => {
+    if (!logo) {
+      setColors([])
+      return
+    }
+    let cancelled = false
+    extractPalette(logo)
+      .then((c) => !cancelled && setColors(c))
+      .catch(() => !cancelled && setColors([]))
+    return () => {
+      cancelled = true
+    }
+  }, [logo])
+  return colors
+}
+
+/** Joins palettes in order, leaving out colours that look the same as one already listed. */
+function mergePalettes(...lists: string[][]): string[] {
+  const out: string[] = []
+  for (const c of lists.flat()) {
+    const [r, g, b] = hexToRgb(c)
+    const near = out.some((o) => {
+      const [r2, g2, b2] = hexToRgb(o)
+      return Math.hypot(r - r2, g - g2, b - b2) < 28
+    })
+    if (!near) out.push(c)
+  }
+  return out
 }
