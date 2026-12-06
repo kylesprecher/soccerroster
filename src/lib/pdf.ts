@@ -1,8 +1,8 @@
-import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage, type RGB } from 'pdf-lib'
+import { PDFDocument, rgb, type Color, type PDFFont, type PDFImage, type PDFPage, type RGB } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import { DEFAULT_ADJUST, OPTIONAL_FIELDS, type LayoutSpec, type PhotoAsset, type Player, type Project, type Staff } from '../types'
-import { canvasToJpeg, renderPortrait } from './portrait'
-import { hexToRgb, mix, textOn } from './colors'
+import { backgroundColor, canvasToJpeg, renderPortrait } from './portrait'
+import { contrastRatio, hexToRgb, mix, textOn } from './colors'
 import { sortPlayers } from './layouts'
 
 // US Letter landscape, in points.
@@ -13,6 +13,15 @@ const IN = 72
 const FLAP = 3.625 * IN
 const FULL = (PW - FLAP) / 2
 const DPI = 300
+
+/**
+ * The drawing calls the card and header code uses. A real PDF page provides them, and so does
+ * CanvasPage below, which lets the Layout tab preview a card with exactly the same code.
+ */
+type PageLike = Pick<PDFPage, 'drawRectangle' | 'drawCircle' | 'drawText' | 'drawImage' | 'drawLine'>
+
+/** Turns a rendered portrait into something a page can draw. */
+type EmbedImage = (c: HTMLCanvasElement) => Promise<PDFImage>
 
 interface Fonts {
   heavy: PDFFont // big numbers, last names
@@ -34,9 +43,16 @@ async function fontBytes(name: string): Promise<ArrayBuffer> {
   return b
 }
 
-async function loadFonts(doc: PDFDocument, style: LayoutSpec['fontStyle']): Promise<Fonts> {
+/** Which font file each embedded font came from (the canvas preview loads the same files). */
+const fontFile = new WeakMap<PDFFont, string>()
+
+async function loadFonts(doc: PDFDocument, style: LayoutSpec['fontStyle'], subset = true): Promise<Fonts> {
   doc.registerFontkit(fontkit)
-  const embed = async (n: string) => doc.embedFont(await fontBytes(n), { subset: true })
+  const embed = async (n: string) => {
+    const f = await doc.embedFont(await fontBytes(n), { subset })
+    fontFile.set(f, n)
+    return f
+  }
   if (style === 'condensed') {
     return {
       heavy: await embed('BarlowCondensed-ExtraBold'),
@@ -112,7 +128,7 @@ function fitSize(font: PDFFont, text: string, maxW: number, size: number, min = 
 
 /** Draws text whose `top` is the cap-height top; returns the baseline y. */
 function text(
-  page: PDFPage,
+  page: PageLike,
   s: string,
   opts: { x: number; top: number; size: number; font: PDFFont; color: string; maxW?: number; align?: 'left' | 'center' | 'right'; opacity?: number; tracking?: number },
 ): number {
@@ -145,7 +161,7 @@ function wrap(font: PDFFont, s: string, size: number, maxW: number): string[] {
   return lines
 }
 
-function rect(page: PDFPage, x: number, top: number, w: number, h: number, color: string, opacity?: number) {
+function rect(page: PageLike, x: number, top: number, w: number, h: number, color: string, opacity?: number) {
   page.drawRectangle({ x, y: top - h, width: w, height: h, color: col(color), opacity })
 }
 
@@ -177,7 +193,7 @@ function drawContained(page: PDFPage, img: PDFImage, cx: number, top: number, ma
 }
 
 async function portraitImage(
-  doc: PDFDocument,
+  embed: EmbedImage,
   project: Project,
   photos: Map<string, PhotoAsset>,
   who: Player | Staff,
@@ -197,8 +213,13 @@ async function portraitImage(
     outerColor,
     cornerRadius: 6 * scale,
   })
-  return doc.embedJpg(await canvasToJpeg(canvas, 0.9))
+  return embed(canvas)
 }
+
+const pdfEmbed =
+  (doc: PDFDocument): EmbedImage =>
+  async (c) =>
+    doc.embedJpg(await canvasToJpeg(c, 0.9))
 
 // ---- Player grid ----------------------------------------------------------------------
 
@@ -274,9 +295,19 @@ function displayName(p: { firstName: string; lastName: string }, upper: boolean)
   return upper ? { first: f.toUpperCase(), last: l.toUpperCase() } : { first: f, last: l }
 }
 
+/**
+ * The big number sits on the photo background, so white only works on a darker backdrop.
+ * On a light one (e.g. white) use the team colour instead so the number stays visible.
+ */
+function overlayNumberColor(project: Project, l: LayoutSpec): string {
+  const bg = backgroundColor(project.photoSettings)
+  if (!bg || contrastRatio('#ffffff', bg) >= 2.2) return '#ffffff'
+  return contrastRatio(l.primary, bg) >= 2.2 ? l.primary : '#111111'
+}
+
 async function drawPlayerCard(
-  doc: PDFDocument,
-  page: PDFPage,
+  embed: EmbedImage,
+  page: PageLike,
   fonts: Fonts,
   project: Project,
   photos: Map<string, PhotoAsset>,
@@ -300,7 +331,7 @@ async function drawPlayerCard(
     page.drawRectangle({ x, y: top - cardH, width: cardW, height: cardH, borderColor: col(t.rule), borderWidth: 0.75, color: col(t.card) })
   }
 
-  const img = await portraitImage(doc, project, photos, p, g.photoW, g.photoH, t.card, l.photoShape)
+  const img = await portraitImage(embed, project, photos, p, g.photoW, g.photoH, t.card, l.photoShape)
   page.drawImage(img, { x: px, y: top - g.photoH, width: g.photoW, height: g.photoH })
 
   const unit = Math.min(1.25, Math.max(0.6, g.photoW / 100))
@@ -308,7 +339,7 @@ async function drawPlayerCard(
   // Number treatments.
   if (num && l.numberStyle === 'overlay') {
     const size = 30 * unit
-    text(page, num, { x: px + 4 * unit, top: top - 4 * unit, size, font: fonts.heavy, color: '#ffffff', opacity: 0.92 })
+    text(page, num, { x: px + 4 * unit, top: top - 4 * unit, size, font: fonts.heavy, color: overlayNumberColor(project, l), opacity: 0.92 })
   } else if (num && l.numberStyle === 'badge') {
     const r = 9 * unit
     const cx = l.photoShape === 'circle' ? px + g.photoW * 0.85 : px + r + 3
@@ -376,7 +407,7 @@ function foldMarks(page: PDFPage, xs: number[], t: Theme) {
   }
 }
 
-function header(page: PDFPage, fonts: Fonts, x: number, w: number, title: string, subtitle: string, t: Theme, l: LayoutSpec, margin: number): number {
+function header(page: PageLike, fonts: Fonts, x: number, w: number, title: string, subtitle: string, t: Theme, l: LayoutSpec, margin: number): number {
   const top = PH - margin
   if (l.headerBand) {
     const h = 26
@@ -397,18 +428,23 @@ function teamTitle(project: Project): string {
   return [clubName, teamName].filter(Boolean).join(' ') || 'Team Roster'
 }
 
+const INSIDE_MARGIN = 0.3 * IN
+const INSIDE_BOTTOM = INSIDE_MARGIN + 4
+/** Narrowest panel's usable width: the grid is planned for it so cards match on every panel. */
+const insideInnerW = () => Math.min(FULL, FLAP) - INSIDE_MARGIN * 2
+
 async function drawInside(doc: PDFDocument, fonts: Fonts, project: Project, photos: Map<string, PhotoAsset>, t: Theme) {
   const page = doc.addPage([PW, PH])
   const l = project.layout
   panelBackground(page, t)
-  const margin = 0.3 * IN
+  const margin = INSIDE_MARGIN
   const players = sortPlayers(project.players, l.sortOrder)
   const panels = [
     { x: 0, w: FULL },
     { x: FULL, w: FULL },
     { x: 2 * FULL, w: FLAP },
   ]
-  const innerW = Math.min(...panels.map((p) => p.w)) - margin * 2
+  const innerW = insideInnerW()
   // Each panel gets its own header strip so nothing ever crosses a fold.
   const team = project.team
   const third = (team.eventEnabled && team.eventName) || team.season || 'Roster'
@@ -417,8 +453,7 @@ async function drawInside(doc: PDFDocument, fonts: Fonts, project: Project, phot
   panels.forEach((pn, i) => {
     contentTop = header(page, fonts, pn.x + margin, pn.w - margin * 2, titles[i], i === 0 ? `${players.length} players` : '', t, l, margin)
   })
-  const bottom = margin + 4
-  const innerH = contentTop - bottom
+  const innerH = contentTop - INSIDE_BOTTOM
   if (!players.length) {
     text(page, 'Add players to see the roster grid', { x: PW / 2, top: PH / 2, size: 14, font: fonts.semi, color: t.muted, align: 'center' })
   } else {
@@ -443,7 +478,7 @@ async function drawInside(doc: PDFDocument, fonts: Fonts, project: Project, phot
         const rowOffset = ((g.cols - inRow) * (g.cardW + g.gapX)) / 2
         const x = left0 + rowOffset + c * (g.cardW + g.gapX)
         const top = startTop - r * (g.photoH + g.textH + g.gapY)
-        await drawPlayerCard(doc, page, fonts, project, photos, players[idx++], x, top, g, t)
+        await drawPlayerCard(pdfEmbed(doc), page, fonts, project, photos, players[idx++], x, top, g, t)
       }
     }
   }
@@ -512,7 +547,7 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
       const photoH = Math.min(blockH - 14, 120)
       const photoW = photoH * (l.photoShape === 'circle' ? 1 : 0.8)
       for (const s of staff) {
-        const img = await portraitImage(doc, project, photos, s, photoW, photoH, t.page, l.photoShape)
+        const img = await portraitImage(pdfEmbed(doc), project, photos, s, photoW, photoH, t.page, l.photoShape)
         page.drawImage(img, { x, y: y - photoH, width: photoW, height: photoH })
         const tx = x + photoW + 12
         const tw = w - photoW - 12
@@ -625,4 +660,140 @@ export async function generateTrifold(project: Project, photos: PhotoAsset[]): P
   await drawOutside(doc, fonts, project, map, t)
   await drawInside(doc, fonts, project, map, t)
   return doc.save()
+}
+
+// ---- Live card preview -------------------------------------------------------------------
+
+function cssColor(c: Color | undefined): string {
+  const r = c as RGB | undefined
+  if (!r || r.type !== 'RGB') return '#000'
+  return `rgb(${Math.round(r.red * 255)},${Math.round(r.green * 255)},${Math.round(r.blue * 255)})`
+}
+
+/** Implements the page drawing calls on a canvas (PDF coordinates: points, y up). */
+class CanvasPage implements PageLike {
+  private ctx: CanvasRenderingContext2D
+  private heightPt: number
+  private k: number
+  constructor(ctx: CanvasRenderingContext2D, heightPt: number, k: number) {
+    this.ctx = ctx
+    this.heightPt = heightPt
+    this.k = k
+  }
+  private y(v: number) {
+    return (this.heightPt - v) * this.k
+  }
+  drawRectangle(o: Parameters<PDFPage['drawRectangle']>[0] = {}) {
+    const { ctx, k } = this
+    const x = (o.x ?? 0) * k
+    const w = (o.width ?? 0) * k
+    const h = (o.height ?? 0) * k
+    const top = this.y((o.y ?? 0) + (o.height ?? 0))
+    ctx.globalAlpha = o.opacity ?? 1
+    if (o.color) {
+      ctx.fillStyle = cssColor(o.color)
+      ctx.fillRect(x, top, w, h)
+    }
+    if (o.borderColor && o.borderWidth) {
+      ctx.strokeStyle = cssColor(o.borderColor)
+      ctx.lineWidth = o.borderWidth * k
+      ctx.strokeRect(x, top, w, h)
+    }
+    ctx.globalAlpha = 1
+  }
+  drawCircle(o: Parameters<PDFPage['drawCircle']>[0] = {}) {
+    const { ctx, k } = this
+    ctx.beginPath()
+    ctx.arc((o.x ?? 0) * k, this.y(o.y ?? 0), (o.size ?? 0) * k, 0, Math.PI * 2)
+    if (o.color) {
+      ctx.fillStyle = cssColor(o.color)
+      ctx.fill()
+    }
+    if (o.borderColor && o.borderWidth) {
+      ctx.strokeStyle = cssColor(o.borderColor)
+      ctx.lineWidth = o.borderWidth * k
+      ctx.stroke()
+    }
+  }
+  drawLine(o: Parameters<PDFPage['drawLine']>[0]) {
+    const { ctx, k } = this
+    ctx.beginPath()
+    ctx.moveTo(o.start.x * k, this.y(o.start.y))
+    ctx.lineTo(o.end.x * k, this.y(o.end.y))
+    ctx.strokeStyle = cssColor(o.color)
+    ctx.lineWidth = (o.thickness ?? 1) * k
+    ctx.stroke()
+  }
+  drawText(s: string, o: Parameters<PDFPage['drawText']>[1] = {}) {
+    const { ctx, k } = this
+    const file = o.font ? fontFile.get(o.font) : undefined
+    ctx.font = `${(o.size ?? 12) * k}px ${file ? `"rt-${file}"` : 'sans-serif'}`
+    ctx.fillStyle = cssColor(o.color)
+    ctx.globalAlpha = o.opacity ?? 1
+    ctx.textBaseline = 'alphabetic'
+    ctx.fillText(s, (o.x ?? 0) * k, this.y(o.y ?? 0))
+    ctx.globalAlpha = 1
+  }
+  drawImage(img: PDFImage, o: Parameters<PDFPage['drawImage']>[1] = {}) {
+    const { k } = this
+    const c = (img as unknown as { canvas: HTMLCanvasElement }).canvas
+    this.ctx.drawImage(c, (o.x ?? 0) * k, this.y((o.y ?? 0) + (o.height ?? 0)), (o.width ?? 0) * k, (o.height ?? 0) * k)
+  }
+}
+
+/** Fonts for measuring and drawing the preview: embedded once per style, files loaded as web fonts. */
+const previewFonts = new Map<string, Promise<Fonts>>()
+function getPreviewFonts(style: LayoutSpec['fontStyle']): Promise<Fonts> {
+  let p = previewFonts.get(style)
+  if (!p) {
+    p = (async () => {
+      const fonts = await loadFonts(await PDFDocument.create(), style, false)
+      const files = [...new Set(Object.values(fonts).map((f) => fontFile.get(f)!))]
+      await Promise.all(
+        files.map(async (n) => {
+          const face = new FontFace(`rt-${n}`, (await fontBytes(n)).slice(0))
+          await face.load()
+          document.fonts.add(face)
+        }),
+      )
+      return fonts
+    })()
+    p.catch(() => previewFonts.delete(style))
+    previewFonts.set(style, p)
+  }
+  return p
+}
+
+/**
+ * Draws one player card exactly as it will print: same grid size as the real roster, same
+ * fonts, colours and photo treatment. `cssWidth` is the displayed width of the card area.
+ */
+export async function renderCardPreview(
+  project: Project,
+  photos: PhotoAsset[],
+  player: Player,
+  rosterSize: number,
+  cssWidth: number,
+): Promise<{ canvas: HTMLCanvasElement; cardWpt: number; cardHpt: number }> {
+  const l = project.layout
+  const fonts = await getPreviewFonts(l.fontStyle)
+  const t = theme(l)
+  // Measure the header with a page that draws nothing, to get the same grid as the PDF.
+  const noop: PageLike = { drawRectangle() {}, drawCircle() {}, drawText() {}, drawImage() {}, drawLine() {} }
+  const contentTop = header(noop, fonts, 0, insideInnerW(), 'Team', '', t, l, INSIDE_MARGIN)
+  const g = planGrid(Math.max(1, rosterSize), insideInnerW(), contentTop - INSIDE_BOTTOM, l, shownOptional(project).length > 0)
+  const pad = 10
+  const wPt = g.cardW + pad * 2
+  const hPt = g.photoH + g.textH + pad * 2
+  const dpr = Math.min(3, window.devicePixelRatio || 1)
+  const k = (cssWidth / wPt) * dpr
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(wPt * k)
+  canvas.height = Math.round(hPt * k)
+  const ctx = canvas.getContext('2d')!
+  const page = new CanvasPage(ctx, hPt, k)
+  rect(page, 0, hPt, wPt, hPt, t.page)
+  const embed: EmbedImage = async (c) => ({ canvas: c, width: c.width, height: c.height }) as unknown as PDFImage
+  await drawPlayerCard(embed, page, fonts, project, new Map(photos.map((p) => [p.id, p])), player, pad, hPt - pad, g, t)
+  return { canvas, cardWpt: g.cardW, cardHpt: g.photoH + g.textH }
 }

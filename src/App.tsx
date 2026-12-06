@@ -301,7 +301,7 @@ export default function App() {
             )}
             {step === 'roster' && <RosterStep project={project} photos={photos} setPlayers={setPlayers} assignPhoto={assignPhoto} setRosterFields={(f) => setProject((p) => ({ ...p, rosterFields: { ...p.rosterFields, ...f } }))} />}
             {step === 'staff' && <StaffStep project={project} photos={photos} setStaff={setStaff} assignPhoto={assignPhoto} />}
-            {step === 'style' && <StyleStep project={project} setLayout={setLayout} setProject={setProject} palette={palette} />}
+            {step === 'style' && <StyleStep project={project} setLayout={setLayout} setProject={setProject} palette={palette} photos={photos} />}
             {step === 'preview' && <PreviewStep project={project} photos={photos} />}
           </>
         )}

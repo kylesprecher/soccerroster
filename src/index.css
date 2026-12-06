@@ -212,3 +212,19 @@ input.invalid { border-color: var(--danger); background: #fff4f2; }
 .saved-color-x { position: absolute; top: -6px; right: -6px; width: 16px; height: 16px; border-radius: 50%; border: 0; background: #334155; color: #fff; font-size: 9px; line-height: 16px; padding: 0; cursor: pointer; opacity: 0; transition: opacity .15s; }
 .saved-color:hover .saved-color-x, .saved-color-x:focus-visible { opacity: 1; }
 @media (hover: none) { .saved-color-x { opacity: 1; } }
+
+/* Layout tab: live card preview beside the controls */
+.style-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
+.style-preview { grid-column: 2; grid-row: 1; position: sticky; top: 12px; }
+.style-controls { grid-column: 1; grid-row: 1; min-width: 0; }
+.card-preview h3 { margin-top: 0; }
+.card-preview-canvas { border-radius: 6px; overflow: hidden; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); min-height: 60px; }
+.card-preview-canvas canvas { display: block; }
+@media (max-width: 860px) {
+  .style-layout { grid-template-columns: minmax(0, 1fr); }
+  /* Phones: a small floating thumbnail above the bottom bar, so it stays visible while scrolling. */
+  .style-preview { position: fixed; top: auto; right: 12px; bottom: 76px; width: 128px; z-index: 20; }
+  .style-preview .card-preview { padding: 6px; margin: 0; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); }
+  .style-preview .card-preview h3, .style-preview .card-preview p.muted { display: none; }
+  .style-controls { grid-row: 2; }
+}
