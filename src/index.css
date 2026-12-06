@@ -180,3 +180,13 @@ input.invalid { border-color: var(--danger); background: #fff4f2; }
 .pdf-pages { height: 100%; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
 .pdf-pages p { color: #e4e7ec; margin: 8px 0 0; font-size: 12.5px; }
 .pdf-pages canvas { width: 100%; height: auto; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.35); }
+
+/* Versions & backup */
+.versions { display: flex; flex-direction: column; gap: 12px; }
+.versions .inline input { flex: 1; min-width: 200px; }
+.versions h4 { margin: 8px 0 0; }
+.version-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 45vh; overflow: auto; }
+.version-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 1px solid var(--line, #e3e7ee); border-radius: 8px; flex-wrap: wrap; }
+.version-main { min-width: 0; }
+.ok { color: #1a7f37; }
+.load-error { border-color: #d97706; max-width: 640px; }

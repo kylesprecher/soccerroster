@@ -3,7 +3,8 @@ import { DEFAULT_ADJUST, type CropAdjust, type LayoutSpec, type PhotoAsset, type
 import { newProject } from './lib/layouts'
 import { analyzePhoto } from './lib/vision'
 import { extractPalette } from './lib/colors'
-import { getBackend, type Backend } from './lib/store'
+import { getBackend, type Backend, type Loaded } from './lib/store'
+import { VersionsPanel } from './components/VersionsPanel'
 import { downscaleImage } from './lib/vision'
 import { uid } from './components/common'
 import { TeamStep } from './components/TeamStep'
@@ -36,24 +37,36 @@ export default function App() {
   }, [photos])
 
   // ---------- Persistence ----------
+  // Saving only starts after saved work has loaded successfully: a failed load must never be
+  // followed by an autosave, which would overwrite the user's work with an empty project.
   const backendRef = useRef<Backend | null>(null)
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved')
-  useEffect(() => {
-    ;(async () => {
-      try {
-        const backend = await getBackend()
-        backendRef.current = backend
-        const { project: p, photos: ph } = await backend.load()
-        if (p) setProjectState({ ...newProject(), ...p, team: { ...newProject().team, ...p.team }, layout: { ...newProject().layout, ...p.layout } })
-        // Photos analysed before eye-levelling existed have no tilt measurement: analyse them again.
-        if (ph.length) setPhotos(ph.map((x) => (x.status === 'done' && x.analysis && !x.analysis.matteModel ? { ...x, status: 'pending' } : x)))
-      } catch (e) {
-        console.warn('Could not restore saved work', e)
-      } finally {
-        setLoaded(true)
-      }
-    })()
+  const [loadError, setLoadError] = useState('')
+  const [showVersions, setShowVersions] = useState(false)
+
+  const applyLoaded = useCallback(({ project: p, photos: ph }: Loaded) => {
+    setProjectState(p ? { ...newProject(), ...p, team: { ...newProject().team, ...p.team }, layout: { ...newProject().layout, ...p.layout } } : newProject())
+    photosRef.current.forEach((x) => URL.revokeObjectURL(x.url))
+    // Photos cut out by an older version of the app are analysed again.
+    setPhotos(ph.map((x) => (x.status === 'done' && x.analysis && !x.analysis.matteModel ? { ...x, status: 'pending' } : x)))
   }, [])
+
+  const loadSaved = useCallback(async () => {
+    setLoadError('')
+    try {
+      const backend = await getBackend()
+      const data = await backend.load()
+      applyLoaded(data)
+      backendRef.current = backend
+      setLoaded(true)
+    } catch (e) {
+      console.error('Could not restore saved work', e)
+      setLoadError((e as Error)?.message || 'Unknown error')
+    }
+  }, [applyLoaded])
+  useEffect(() => {
+    loadSaved()
+  }, [loadSaved])
 
   // Debounced, serialised saves of the whole state.
   const saveChain = useRef(Promise.resolve())
@@ -212,7 +225,8 @@ export default function App() {
     }
     setConfirmReset(false)
     await saveChain.current
-    await backendRef.current?.clear().catch(() => {})
+    // Keep a copy so "Start over" can be undone from Versions.
+    await backendRef.current?.saveVersion(project, photos, 'Before starting over', 'safety').catch((e) => console.warn(e))
     photos.forEach((p) => URL.revokeObjectURL(p.url))
     setPhotos([])
     setProjectState(newProject())
@@ -247,13 +261,28 @@ export default function App() {
         <span className="save-state small" title={backendRef.current ? `Saved in ${backendRef.current.where}` : ''}>
           {saveState === 'saving' ? 'Saving…' : saveState === 'error' ? '⚠ Not saved' : backendRef.current ? `✓ Saved to ${backendRef.current.where}` : ''}
         </span>
-        <button className="link-btn small" onClick={resetAll}>
+        {loaded && backendRef.current && (
+          <button className="btn tiny" onClick={() => setShowVersions(true)}>
+            Versions & backup
+          </button>
+        )}
+        <button className="link-btn small" onClick={resetAll} disabled={!loaded}>
           {confirmReset ? 'Click again to erase everything' : 'Start over'}
         </button>
       </header>
       <main>
-        {!loaded ? (
-          <p className="muted">Loading…</p>
+        {loadError ? (
+          <div className="card-box load-error">
+            <strong>Your saved work couldn’t be loaded.</strong>
+            <p className="small">
+              Nothing has been changed or overwritten — the app won’t save anything until your work loads. ({loadError})
+            </p>
+            <button className="btn primary" onClick={loadSaved}>
+              Try again
+            </button>
+          </div>
+        ) : !loaded ? (
+          <p className="muted">Loading your saved work…</p>
         ) : (
           <>
             {step === 'team' && <TeamStep project={project} setTeam={setTeam} palette={palette} onUseColor={onUseColor} />}
@@ -277,6 +306,9 @@ export default function App() {
           </>
         )}
       </main>
+      {showVersions && backendRef.current && (
+        <VersionsPanel backend={backendRef.current} project={project} photos={photos} onRestore={applyLoaded} onClose={() => setShowVersions(false)} />
+      )}
       <footer className="pager">
         <button className="btn" disabled={idx === 0} onClick={() => setStep(STEPS[idx - 1].id)}>
           ← Back
