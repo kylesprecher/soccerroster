@@ -19,8 +19,14 @@ export interface PhotoAnalysis {
   person: Box | null
   /** How the face was located — useful to surface low-confidence crops. */
   faceSource: 'detector' | 'segmentation' | 'estimate' | 'none'
-  /** PNG whose alpha channel is the person matte (stretched to the full image when drawn). */
+  /**
+   * PNG drawn stretched over the full image. 'cutout': the subject itself (decontaminated colours +
+   * alpha), drawn instead of the photo. 'alpha' (or unset, older photos): only its alpha is used, as a mask.
+   */
   matte: Blob | null
+  matteKind?: 'cutout' | 'alpha'
+  /** Which background remover produced the matte; photos from older versions are re-analysed. */
+  matteModel?: string
 }
 
 export interface PhotoAsset {

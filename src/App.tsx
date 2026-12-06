@@ -46,7 +46,7 @@ export default function App() {
         const { project: p, photos: ph } = await backend.load()
         if (p) setProjectState({ ...newProject(), ...p, team: { ...newProject().team, ...p.team }, layout: { ...newProject().layout, ...p.layout } })
         // Photos analysed before eye-levelling existed have no tilt measurement: analyse them again.
-        if (ph.length) setPhotos(ph.map((x) => (x.status === 'done' && x.analysis?.faceSource === 'detector' && x.analysis.roll === undefined ? { ...x, status: 'pending' } : x)))
+        if (ph.length) setPhotos(ph.map((x) => (x.status === 'done' && x.analysis && !x.analysis.matteModel ? { ...x, status: 'pending' } : x)))
       } catch (e) {
         console.warn('Could not restore saved work', e)
       } finally {

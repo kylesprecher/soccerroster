@@ -5,9 +5,9 @@ A web app that turns player photos and a roster into a print-ready **US Letter t
 ## What it does
 
 1. **Team & branding**: club name, team name, season, club logo and league logo (upload or paste a link). Colours are pulled from the club logo automatically. You can also add an optional **event** (name, location, date) to the cover.
-2. **Photos**: upload every player and staff photo. Each photo is analysed in the browser with MediaPipe:
+2. **Photos**: upload every player and staff photo. Each photo is analysed in the browser (nothing is uploaded to a third party):
    - **Uniform crop.** The face is detected and every photo is scaled so the face is the same size and the eyes sit on the same line. Framing presets: tight headshot, head & shoulders, chest up. You can fine-tune any photo (zoom or drag).
-   - **Background replacement.** The player is cut out (person segmentation plus a guided-filter edge refinement for hair). The background can be the original, white, a colour from the club logo, or any hex colour, with an optional studio gradient.
+   - **Background replacement.** The player is cut out by [ormbg](https://huggingface.co/schirrmacher/ormbg), a person-matting model (Apache-2.0) run with ONNX Runtime Web in a background worker. Edge colours are then decontaminated (blur-fusion foreground estimation) so hair carries no halo of the old background. If the model can't load, a MediaPipe segmentation matte is used instead. The background can be the original, white, a colour from the club logo, or any hex colour, with an optional studio gradient.
 3. **Roster**: first name, last name, jersey # and position(s), one row per player. Add rows one at a time or paste them from a spreadsheet. Match photos by dragging them from the tray, by clicking a slot, or with **Auto-match**, which matches by filename (e.g. `10_Jane_Smith.jpg`).
 4. **Staff**: up to 3 staff members with a photo, title, phone and email.
 5. **Layout**: paste links to professional roster pages for **inspiration** and the app derives a matching layout. You can also pick a preset (Pro Club, Classic, Minimal, Matchday Dark) and adjust colours, typeface, photo shape and proportion, number style, name style, sort order and cover style.
@@ -62,7 +62,7 @@ Print US Letter, landscape, at actual size (100%), double-sided with **flip on s
 
 ## Tech
 
-React + TypeScript + Vite, `pdf-lib` with embedded Barlow / Barlow Condensed / Bebas Neue fonts (SIL OFL, in `public/fonts`), and `@mediapipe/tasks-vision` (face detector + multiclass selfie segmenter). The WASM is served locally and the models load from Google's CDN on first use. Express handles the server.
+React + TypeScript + Vite, `pdf-lib` with embedded Barlow / Barlow Condensed / Bebas Neue fonts (SIL OFL, in `public/fonts`), `@mediapipe/tasks-vision` (face detector + multiclass selfie segmenter) and `onnxruntime-web` (the ormbg cut-out model, int8, 44 MB). The WASM runtimes are served locally; models load from Google's CDN and Hugging Face on first use (the Artifact build bundles them). Express handles the server.
 
 ## Hosting (durable URL)
 

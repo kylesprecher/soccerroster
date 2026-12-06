@@ -220,7 +220,11 @@ export async function renderPortrait(photo: PhotoAsset | null, opts: RenderOptio
     const img = await getBitmap(photo.blob)
     paintBg()
     ctx.imageSmoothingQuality = 'high'
-    if (replace) {
+    if (replace && photo.analysis!.matteKind === 'cutout') {
+      applyCropTransform(ctx, crop, w)
+      ctx.drawImage(await getBitmap(photo.analysis!.matte!), 0, 0, photo.width, photo.height)
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+    } else if (replace) {
       const layer = document.createElement('canvas')
       layer.width = w
       layer.height = h

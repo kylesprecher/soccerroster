@@ -2,6 +2,7 @@ import { FaceDetector, FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-
 import type { Box, PhotoAnalysis } from '../types'
 import { guidedFilter, keepComponent, upsampleBilinear } from './matte'
 import { isArtifact } from './platform'
+import { CUTOUT_MODEL, MATTE_SIZE, buildCutout, cleanMatte, predictMatte } from './cutout'
 
 // WASM is served by the app (copied from node_modules on install); models come from Google's CORS-enabled CDN.
 const WASM_BASE = new URL(`${import.meta.env.BASE_URL}mediapipe`, window.location.href).toString()
@@ -241,15 +242,34 @@ export async function analyzePhoto(blob: Blob): Promise<{ analysis: PhotoAnalysi
     faceSource = 'estimate'
   }
 
-  // --- Matte refinement ----------------------------------------------------
+  // --- Background removal ----------------------------------------------------
   let matte: Blob | null = null
+  let matteKind: PhotoAnalysis['matteKind']
   let personBox: Box | null = null
-  if (person) {
-    // Drop other people / blobs that aren't connected to the subject.
-    const seed = faceBoxWork
-      ? { x: ((faceBoxWork.x + faceBoxWork.w / 2) * mw) / ww, y: ((faceBoxWork.y + faceBoxWork.h / 2) * mh) / wh }
-      : null
-    keepComponent(person, mw, mh, 0.5, seed)
+  const seed = faceBoxWork ? { x: faceBoxWork.x + faceBoxWork.w / 2, y: faceBoxWork.y + faceBoxWork.h / 2 } : null
+
+  // Preferred: the dedicated matting model, with edge colour decontamination.
+  let alpha: Float32Array | null = null
+  try {
+    const raw = await predictMatte(work)
+    alpha = upsampleBilinear(raw, MATTE_SIZE, MATTE_SIZE, ww, wh)
+  } catch (e) {
+    console.warn('Cut-out model unavailable, using the basic matte', e)
+  }
+  if (alpha) {
+    cleanMatte(alpha)
+    // Keep the player (and whatever they hold) but drop other people or objects not touching them.
+    keepComponent(alpha, ww, wh, 0.1, seed)
+    const cut = buildCutout(wctx.getImageData(0, 0, ww, wh), alpha)
+    const mc = canvasOf(ww, wh)
+    mc.getContext('2d')!.putImageData(cut, 0, 0)
+    matte = await new Promise<Blob | null>((res) => mc.toBlob(res, 'image/png'))
+    matteKind = 'cutout'
+    personBox = bboxOf(alpha, ww, wh, 0.5)
+  } else if (person) {
+    // Fallback: refine the coarse selfie-segmenter mask with a guided filter.
+    const pseed = seed ? { x: (seed.x * mw) / ww, y: (seed.y * mh) / wh } : null
+    keepComponent(person, mw, mh, 0.5, pseed)
     const up = upsampleBilinear(person, mw, mh, ww, wh)
     const img = wctx.getImageData(0, 0, ww, wh)
     const gray = new Float32Array(ww * wh)
@@ -272,6 +292,7 @@ export async function analyzePhoto(blob: Blob): Promise<{ analysis: PhotoAnalysi
     const mc = canvasOf(ww, wh)
     mc.getContext('2d')!.putImageData(out, 0, 0)
     matte = await new Promise<Blob | null>((res) => mc.toBlob(res, 'image/png'))
+    matteKind = 'alpha'
     personBox = bboxOf(refined, ww, wh, 0.5)
   }
 
@@ -286,6 +307,8 @@ export async function analyzePhoto(blob: Blob): Promise<{ analysis: PhotoAnalysi
       person: scaleBox(personBox, inv),
       faceSource,
       matte,
+      matteKind,
+      matteModel: matteKind === 'cutout' ? CUTOUT_MODEL : 'selfie',
     },
   }
 }

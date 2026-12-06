@@ -12,6 +12,8 @@ const cache = join(root, 'node_modules', '.cache', 'roster-models')
 
 const MODELS = {
   'face.tflite': 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',
+  // Person cut-out model: ormbg (Apache-2.0), official int8 ONNX export, pinned revision.
+  'ormbg.onnx': 'https://huggingface.co/onnx-community/ormbg-ONNX/resolve/034e2d884afbab897e10e78fc5bb566b29533fd6/onnx/model_quantized.onnx',
   'seg.tflite': 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite',
 }
 
@@ -44,6 +46,8 @@ for (const f of readdirSync(join(root, 'public', 'fonts'))) if (f.endsWith('.ttf
 mkdirSync(join(out, 'mediapipe'))
 const wasm = join(root, 'node_modules', '@mediapipe', 'tasks-vision', 'wasm')
 for (const f of ['vision_wasm_internal.js', 'vision_wasm_internal.wasm']) copyFileSync(join(wasm, f), join(out, 'mediapipe', f))
+mkdirSync(join(out, 'ort'))
+copyFileSync(join(root, 'node_modules', 'onnxruntime-web', 'dist', 'ort-wasm-simd-threaded.wasm'), join(out, 'ort', 'ort-wasm-simd-threaded.wasm'))
 
 mkdirSync(cache, { recursive: true })
 for (const [name, url] of Object.entries(MODELS)) {
@@ -62,6 +66,12 @@ const seg = readFileSync(join(cache, 'seg.tflite'))
 const half = Math.ceil(seg.length / 2)
 writeFileSync(join(out, 'models', 'seg-model.1.wasm'), seg.subarray(0, half))
 writeFileSync(join(out, 'models', 'seg-model.2.wasm'), seg.subarray(half))
+// Must match ARTIFACT_MODEL_PARTS in src/lib/cutout.ts.
+const ormbg = readFileSync(join(cache, 'ormbg.onnx'))
+const PARTS = 3
+const part = Math.ceil(ormbg.length / PARTS)
+if (part > 15 * 1024 * 1024) throw new Error('Cut-out model parts exceed the 15 MB file limit')
+for (let i = 0; i < PARTS; i++) writeFileSync(join(out, 'models', `matte-model.${i + 1}.wasm`), ormbg.subarray(i * part, (i + 1) * part))
 
 rmSync(tmp, { recursive: true, force: true })
 console.log(`Artifact built in dist-artifact/ (page ${(page.length / 1024).toFixed(0)} KB)`)

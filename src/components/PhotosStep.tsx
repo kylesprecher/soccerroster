@@ -124,7 +124,7 @@ export function CropEditor({
             <p className="muted">
               Face located by: <b>{photo.analysis?.faceSource ?? 'n/a'}</b>
               <br />
-              Background matte: <b>{photo.analysis?.matte ? 'yes' : 'no'}</b>
+              Background removal: <b>{!photo.analysis?.matte ? 'unavailable' : photo.analysis.matteKind === 'cutout' ? 'AI cut-out' : 'basic'}</b>
               <br />
               Automatic levelling: <b>{(((photo.analysis?.roll ?? 0) * 180) / Math.PI).toFixed(1)}°</b>
             </p>
@@ -206,7 +206,7 @@ export function PhotosStep({
         <p className="muted small">Tip: name files like “10_Jane_Smith.jpg” and the roster can be matched automatically.</p>
       </div>
       {modelError && <p className="error">Photo analysis unavailable: {modelError}. Photos will use a centred crop.</p>}
-      {processing > 0 && <p className="muted">Analysing {processing} photo{processing > 1 ? 's' : ''}… (the first one downloads the vision models)</p>}
+      {processing > 0 && <p className="muted">Analysing {processing} photo{processing > 1 ? 's' : ''}… (the first one downloads the vision models, about 60 MB)</p>}
 
       <div className="photo-grid">
         {photos.map((p) => {
