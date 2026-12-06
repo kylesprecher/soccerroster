@@ -48,7 +48,7 @@ export default function App() {
   const [showVersions, setShowVersions] = useState(false)
 
   const applyLoaded = useCallback(({ project: p, photos: ph }: Loaded) => {
-    setProjectState(p ? { ...newProject(), ...p, team: { ...newProject().team, ...p.team }, layout: { ...newProject().layout, ...p.layout }, rosterFields: { ...newProject().rosterFields, ...p.rosterFields }, customColors: p.customColors ?? [], links: p.links ?? [], colorPhoto: p.colorPhoto ?? null } : newProject())
+    setProjectState(p ? { ...newProject(), ...p, team: { ...newProject().team, ...p.team }, layout: { ...newProject().layout, ...p.layout }, rosterFields: { ...newProject().rosterFields, ...p.rosterFields }, customColors: p.customColors ?? [], links: p.links ?? [], colorPhoto: p.colorPhoto ?? null, players: renameForwards(p.players ?? []) } : newProject())
     photosRef.current.forEach((x) => URL.revokeObjectURL(x.url))
     // Photos cut out by an older version of the app are analysed again.
     setPhotos(ph.map((x) => (x.status === 'done' && x.analysis && !x.analysis.matteModel ? { ...x, status: 'pending' } : x)))
@@ -342,4 +342,9 @@ function mergePalettes(...lists: string[][]): string[] {
     if (!near) out.push(c)
   }
   return out
+}
+
+/** Forwards are now labelled ATT (attacker); rosters saved with FWD are updated when opened. */
+function renameForwards(players: Player[]): Player[] {
+  return players.map((p) => (p.positions.includes('FWD') ? { ...p, positions: [...new Set(p.positions.map((x) => (x === 'FWD' ? 'ATT' : x)))] } : p))
 }

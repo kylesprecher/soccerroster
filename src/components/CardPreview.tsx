@@ -8,7 +8,7 @@ const SAMPLE: Player = {
   firstName: 'Jane',
   lastName: 'Smith',
   number: '10',
-  positions: ['MID', 'FWD'],
+  positions: ['MID', 'ATT'],
   photoId: null,
   grade: '10',
   gradYear: '2028',

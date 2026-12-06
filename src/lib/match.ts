@@ -92,7 +92,7 @@ const POSITION_WORDS: Record<string, string> = {
   GK: 'GK', G: 'GK', GOALKEEPER: 'GK', GOALIE: 'GK', KEEPER: 'GK',
   DEF: 'DEF', D: 'DEF', DEFENDER: 'DEF', DEFENSE: 'DEF', DEFENCE: 'DEF', BACK: 'DEF',
   MID: 'MID', M: 'MID', MF: 'MID', MIDFIELD: 'MID', MIDFIELDER: 'MID',
-  FWD: 'FWD', F: 'FWD', FW: 'FWD', FORWARD: 'FWD', ATTACKER: 'FWD', STRIKER: 'FWD',
+  ATT: 'ATT', A: 'ATT', ATTACK: 'ATT', FWD: 'ATT', F: 'ATT', FW: 'ATT', FORWARD: 'ATT', ATTACKER: 'ATT', STRIKER: 'ATT',
 }
 /** Specific roles kept as their own tag. */
 const POSITION_CODES = new Set(['CB', 'LB', 'RB', 'LWB', 'RWB', 'SW', 'CDM', 'DM', 'CM', 'CAM', 'AM', 'LM', 'RM', 'LW', 'RW', 'ST', 'CF', 'SS', 'WB', 'W'])

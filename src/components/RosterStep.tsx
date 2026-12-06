@@ -523,7 +523,7 @@ export function RosterStep({
         <Modal title="Paste roster" onClose={() => setPaste(null)} wide>
           <p className="muted small">
             Copy rows from a spreadsheet (include the heading row if you have one) or type one player per line, e.g.{' '}
-            <code>10, Jane, Smith, MID/FWD, 10, 2028, 2010, 3.9</code>. Headings like Grade, Class / Grad year, Birth year / DOB and GPA are recognised; other
+            <code>10, Jane, Smith, MID/ATT, 10, 2028, 2010, 3.9</code>. Headings like Grade, Class / Grad year, Birth year / DOB and GPA are recognised; other
             columns are ignored.
           </p>
           <textarea rows={8} value={paste} onChange={(e) => setPaste(e.target.value)} autoFocus />

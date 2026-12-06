@@ -1,12 +1,12 @@
 import type { LayoutSpec, Player, Project } from '../types'
 
-export const POSITION_PRESETS = ['GK', 'DEF', 'MID', 'FWD']
+export const POSITION_PRESETS = ['GK', 'DEF', 'MID', 'ATT']
 
 const POSITION_RANK: Record<string, number> = {
   GK: 0, G: 0, GOALKEEPER: 0, KEEPER: 0,
   DEF: 1, D: 1, DEFENDER: 1, CB: 1, LB: 1, RB: 1, FB: 1, WB: 1, LWB: 1, RWB: 1, SW: 1,
   MID: 2, M: 2, MIDFIELDER: 2, CM: 2, DM: 2, CDM: 2, AM: 2, CAM: 2, LM: 2, RM: 2,
-  FWD: 3, F: 3, FORWARD: 3, ST: 3, CF: 3, W: 3, LW: 3, RW: 3, STRIKER: 3, WINGER: 3,
+  ATT: 3, ATTACKER: 3, FWD: 3, F: 3, FORWARD: 3, ST: 3, CF: 3, W: 3, LW: 3, RW: 3, STRIKER: 3, WINGER: 3,
 }
 
 export function positionRank(p: Player): number {
