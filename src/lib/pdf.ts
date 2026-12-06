@@ -668,14 +668,11 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
       text(page, team.season.toUpperCase(), { x: cx, top: y, size: 9, font: fonts.label, color: mix(topRegionFg, l.coverStyle === 'light' ? t.page : l.primary, 0.25), align: 'center', maxW: w - 60 })
       y -= 20
     }
-    // The team's own logo is the main cover logo; the club logo then sits small above it.
+    // Only the team logo goes on the cover (the club logo stands in when there is no team logo).
+    // Club and league logos appear together on the back panel.
     const mainLogo = teamLogo ?? clubLogo
-    if (teamLogo && clubLogo) {
-      const h = drawContained(page, clubLogo, cx, y, 120, 50)
-      y -= h + 14
-    }
     if (mainLogo) {
-      const logoMax = (l.coverStyle === 'split' ? 170 : 190) - (teamLogo && clubLogo ? 30 : 0)
+      const logoMax = l.coverStyle === 'split' ? 170 : 190
       const h = drawContained(page, mainLogo, cx, y, w - 1.1 * IN, logoMax)
       y -= h + 22
     } else {
@@ -715,9 +712,6 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
       })
     }
 
-    if (leagueLogo) {
-      drawContained(page, leagueLogo, cx, 0.3 * IN + 62, w * 0.45, 58)
-    }
   }
   if (l.foldMarks) foldMarks(page, [FLAP, FLAP + FULL], t)
 }

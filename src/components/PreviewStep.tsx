@@ -98,8 +98,8 @@ function checklist(project: Project, photos: PhotoAsset[]): string[] {
   if (badYear) out.push(`${badYear} graduation year${badYear > 1 ? 's are' : ' is'} not a 4-digit year.`)
   const badBirth = shown.birthYear ? project.players.filter((p) => p.birthYear?.trim() && !/^(19|20)\d{2}$/.test(p.birthYear.trim())).length : 0
   if (badBirth) out.push(`${badBirth} birth year${badBirth > 1 ? 's are' : ' is'} not a 4-digit year.`)
-  if (!project.team.clubLogo && !project.team.teamLogo) out.push('No club or team logo on the cover.')
-  if (!project.team.leagueLogo) out.push('No league logo on the cover.')
+  if (!project.team.teamLogo) out.push(project.team.clubLogo ? 'No team logo — the cover shows the club logo instead.' : 'No team logo on the cover.')
+  if (!project.team.leagueLogo) out.push('No league logo on the back panel.')
   const pending = photos.filter((p) => p.status === 'pending' || p.status === 'processing').length
   if (pending) out.push(`${pending} photo${pending > 1 ? 's are' : ' is'} still being analysed.`)
   return out
