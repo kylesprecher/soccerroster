@@ -197,3 +197,18 @@ input.invalid { border-color: var(--danger); background: #fff4f2; }
 .fields-row .check.locked { opacity: 0.65; cursor: default; }
 .fields-sep { width: 1px; height: 18px; background: var(--line, #d7dde7); }
 .roster-table input.short { width: 64px; }
+
+/* Colours from a photo */
+.color-from-photo { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line, #e3e7ee); }
+.color-from-photo h4 { margin: 0 0 8px; }
+.color-photo-stage { position: relative; display: inline-block; max-width: 100%; margin-top: 6px; }
+.color-photo-canvas { display: block; max-width: min(100%, 520px); max-height: 380px; width: auto; height: auto; border-radius: 8px; cursor: crosshair; box-shadow: 0 0 0 1px #cfd5df; }
+.loupe { position: absolute; pointer-events: none; z-index: 5; background: #fff; border-radius: 10px; padding: 4px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.loupe canvas { display: block; border-radius: 6px; image-rendering: pixelated; }
+.loupe-hex { display: flex; align-items: center; gap: 6px; font: 600 12px/1.6 ui-monospace, monospace; padding: 2px 2px 0; }
+.loupe-hex .dot, .saved-colors .dot { width: 12px; height: 12px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.2); display: inline-block; }
+.saved-colors { margin-top: 10px; }
+.saved-color { position: relative; display: inline-block; }
+.saved-color-x { position: absolute; top: -6px; right: -6px; width: 16px; height: 16px; border-radius: 50%; border: 0; background: #334155; color: #fff; font-size: 9px; line-height: 16px; padding: 0; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.saved-color:hover .saved-color-x, .saved-color-x:focus-visible { opacity: 1; }
+@media (hover: none) { .saved-color-x { opacity: 1; } }

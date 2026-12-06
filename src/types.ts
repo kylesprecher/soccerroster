@@ -146,6 +146,10 @@ export interface Project {
   team: TeamInfo
   /** Which optional fields are shown in the roster and printed. */
   rosterFields: Record<OptionalField, boolean>
+  /** Colours the user picked from a reference photo; offered as accent colour options. */
+  customColors: string[]
+  /** The reference photo colours are picked from (kept so more can be picked later). */
+  colorPhoto: Blob | null
   players: Player[]
   staff: Staff[]
   photoSettings: PhotoSettings

@@ -45,7 +45,7 @@ export default function App() {
   const [showVersions, setShowVersions] = useState(false)
 
   const applyLoaded = useCallback(({ project: p, photos: ph }: Loaded) => {
-    setProjectState(p ? { ...newProject(), ...p, team: { ...newProject().team, ...p.team }, layout: { ...newProject().layout, ...p.layout }, rosterFields: { ...newProject().rosterFields, ...p.rosterFields } } : newProject())
+    setProjectState(p ? { ...newProject(), ...p, team: { ...newProject().team, ...p.team }, layout: { ...newProject().layout, ...p.layout }, rosterFields: { ...newProject().rosterFields, ...p.rosterFields }, customColors: p.customColors ?? [], colorPhoto: p.colorPhoto ?? null } : newProject())
     photosRef.current.forEach((x) => URL.revokeObjectURL(x.url))
     // Photos cut out by an older version of the app are analysed again.
     setPhotos(ph.map((x) => (x.status === 'done' && x.analysis && !x.analysis.matteModel ? { ...x, status: 'pending' } : x)))

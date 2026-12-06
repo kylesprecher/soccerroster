@@ -4,6 +4,7 @@ import { LAYOUT_PRESETS } from '../lib/layouts'
 import { normalizeHex } from '../lib/colors'
 import { ColorInput, Field, Segmented, Swatches } from './common'
 import { inspire, type InspireResult } from '../lib/platform'
+import { ColorPhotoPicker } from './ColorPhotoPicker'
 
 type InspireResponse = InspireResult
 
@@ -151,7 +152,7 @@ export function StyleStep({
           </Field>
           <Field label="Accent colour">
             <ColorInput value={l.accent} onChange={(accent) => setLayout({ accent })} />
-            <Swatches colors={palette} value={l.accent} onPick={(accent) => setLayout({ accent })} />
+            <Swatches colors={[...new Set([...palette, ...(project.customColors ?? [])])]} value={l.accent} onPick={(accent) => setLayout({ accent })} />
           </Field>
           <Field label="Page tone">
             <Segmented
@@ -164,6 +165,47 @@ export function StyleStep({
               ]}
             />
           </Field>
+        </div>
+        <div className="color-from-photo">
+          <h4>Pick colours from a photo</h4>
+          <ColorPhotoPicker
+            photo={project.colorPhoto ?? null}
+            onPhoto={(colorPhoto) => setProject((p) => ({ ...p, colorPhoto }))}
+            onPick={(hex) => {
+              setProject((p) => {
+                const prev = p.customColors ?? []
+                const customColors = prev.includes(hex) ? prev : [...prev, hex].slice(-12)
+                return { ...p, customColors, layout: { ...p.layout, accent: hex } }
+              })
+            }}
+          />
+          {(project.customColors ?? []).length > 0 && (
+            <div className="saved-colors">
+              <span className="muted small">Your picked colours (also offered under Accent colour):</span>
+              <div className="swatches">
+                {project.customColors.map((c) => (
+                  <span key={c} className="saved-color">
+                    <button
+                      type="button"
+                      className={'swatch' + (l.accent.toLowerCase() === c ? ' active' : '')}
+                      style={{ background: c }}
+                      title={`${c} — use as accent`}
+                      onClick={() => setLayout({ accent: c })}
+                    />
+                    <button
+                      type="button"
+                      className="saved-color-x"
+                      aria-label={`Remove ${c}`}
+                      title="Remove"
+                      onClick={() => setProject((p) => ({ ...p, customColors: p.customColors.filter((x) => x !== c) }))}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

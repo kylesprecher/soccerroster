@@ -56,7 +56,10 @@ interface StoredPhoto {
   analysis?: Omit<NonNullable<PhotoAsset['analysis']>, 'matte'> & { matte: Ref }
 }
 
-type StoredProject = Omit<Project, 'team'> & { team: Omit<Project['team'], 'clubLogo' | 'leagueLogo'> & { clubLogo: Ref; leagueLogo: Ref } }
+type StoredProject = Omit<Project, 'team' | 'colorPhoto'> & {
+  team: Omit<Project['team'], 'clubLogo' | 'leagueLogo'> & { clubLogo: Ref; leagueLogo: Ref }
+  colorPhoto?: Ref
+}
 
 export interface StoredState {
   project: StoredProject | null
@@ -76,6 +79,7 @@ async function sha256(b: Blob): Promise<string> {
 
 async function serialize(project: Project, photos: PhotoAsset[], bs: BlobStore): Promise<StoredState> {
   const team = { ...project.team, clubLogo: await bs.put(project.team.clubLogo!), leagueLogo: await bs.put(project.team.leagueLogo!) }
+  const colorPhoto = await bs.put(project.colorPhoto!)
   const stored: StoredPhoto[] = []
   for (const p of photos) {
     stored.push({
@@ -90,7 +94,7 @@ async function serialize(project: Project, photos: PhotoAsset[], bs: BlobStore):
       ...(p.analysis ? { analysis: { ...p.analysis, matte: await bs.put(p.analysis.matte!) } } : {}),
     })
   }
-  return JSON.parse(JSON.stringify({ project: { ...project, team }, photos: stored, savedAt: Date.now() }))
+  return JSON.parse(JSON.stringify({ project: { ...project, team, colorPhoto }, photos: stored, savedAt: Date.now() }))
 }
 
 function restorePhoto(p: Omit<PhotoAsset, 'url'>): PhotoAsset {
@@ -115,6 +119,8 @@ async function deserialize(s: StoredState, bs: BlobStore): Promise<Loaded> {
     project = {
       ...s.project,
       team: { ...s.project.team, clubLogo: await need(s.project.team.clubLogo, 'the club logo'), leagueLogo: await need(s.project.team.leagueLogo, 'the league logo') },
+      // Only a colour reference: a missing one doesn't block loading.
+      colorPhoto: s.project.colorPhoto ? await bs.get(s.project.colorPhoto).catch(() => null) : null,
     } as Project
   }
   const photos: PhotoAsset[] = []
