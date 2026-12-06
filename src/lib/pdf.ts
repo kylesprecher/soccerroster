@@ -536,6 +536,7 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
   panelBackground(page, t)
   const margin = 0.3 * IN
   const clubLogo = await embedLogo(doc, team.clubLogo)
+  const teamLogo = await embedLogo(doc, team.teamLogo ?? null)
   const leagueLogo = await embedLogo(doc, team.leagueLogo)
 
   // ---------- Left: inward flap — roster at a glance ----------
@@ -585,7 +586,7 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
     let y = header(page, fonts, x, w, 'Coaching Staff', '', t, l, margin)
     const staff = project.staff.slice(0, 3)
     const links = printableLinks(project)
-    const footerH = clubLogo || leagueLogo ? 70 : 20
+    const footerH = clubLogo || teamLogo || leagueLogo ? 70 : 20
     const linksH = links.length ? 30 + links.length * 27 : 0
     const avail = y - margin - footerH - linksH
     if (staff.length) {
@@ -636,10 +637,12 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
       }
     }
     // Footer logos.
-    const logos = [clubLogo, leagueLogo].filter(Boolean) as PDFImage[]
+    const logos = [clubLogo, teamLogo, leagueLogo].filter(Boolean) as PDFImage[]
+    // Up to three logos in a row, evenly spaced across the panel.
+    const step = logos.length === 3 ? 78 : 90
     logos.forEach((img, i) => {
-      const cx = logos.length === 1 ? px + FULL / 2 : px + FULL / 2 + (i === 0 ? -45 : 45)
-      drawContained(page, img, cx, margin + 52, 70, 50)
+      const cx = px + FULL / 2 + (i - (logos.length - 1) / 2) * step
+      drawContained(page, img, cx, margin + 52, logos.length === 3 ? 64 : 70, logos.length === 3 ? 46 : 50)
     })
   }
 
@@ -665,9 +668,15 @@ async function drawOutside(doc: PDFDocument, fonts: Fonts, project: Project, pho
       text(page, team.season.toUpperCase(), { x: cx, top: y, size: 9, font: fonts.label, color: mix(topRegionFg, l.coverStyle === 'light' ? t.page : l.primary, 0.25), align: 'center', maxW: w - 60 })
       y -= 20
     }
-    if (clubLogo) {
-      const logoMax = l.coverStyle === 'split' ? 170 : 190
-      const h = drawContained(page, clubLogo, cx, y, w - 1.1 * IN, logoMax)
+    // The team's own logo is the main cover logo; the club logo then sits small above it.
+    const mainLogo = teamLogo ?? clubLogo
+    if (teamLogo && clubLogo) {
+      const h = drawContained(page, clubLogo, cx, y, 120, 50)
+      y -= h + 14
+    }
+    if (mainLogo) {
+      const logoMax = (l.coverStyle === 'split' ? 170 : 190) - (teamLogo && clubLogo ? 30 : 0)
+      const h = drawContained(page, mainLogo, cx, y, w - 1.1 * IN, logoMax)
       y -= h + 22
     } else {
       y -= 30

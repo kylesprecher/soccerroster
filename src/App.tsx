@@ -94,7 +94,8 @@ export default function App() {
   const setStaff = (fn: (s: Staff[]) => Staff[]) => setProject((p) => ({ ...p, staff: fn(p.staff) }))
 
   // ---------- Logo palette ----------
-  const clubLogo = project.team.clubLogo
+  // Colours come from the club logo, or the team logo when there is no club logo.
+  const clubLogo = project.team.clubLogo ?? project.team.teamLogo ?? null
   useEffect(() => {
     if (!clubLogo) {
       setPalette([])

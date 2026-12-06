@@ -83,6 +83,9 @@ export interface TeamInfo {
   season: string
   clubLogo: Blob | null
   clubLogoUrl: string
+  /** The team's own crest; printed as the main cover logo when present. */
+  teamLogo: Blob | null
+  teamLogoUrl: string
   leagueLogo: Blob | null
   leagueLogoUrl: string
   eventEnabled: boolean

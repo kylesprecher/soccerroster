@@ -91,6 +91,8 @@ export function newProject(): Project {
       season: '',
       clubLogo: null,
       clubLogoUrl: '',
+      teamLogo: null,
+      teamLogoUrl: '',
       leagueLogo: null,
       leagueLogoUrl: '',
       eventEnabled: false,

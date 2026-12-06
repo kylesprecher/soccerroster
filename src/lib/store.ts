@@ -57,7 +57,7 @@ interface StoredPhoto {
 }
 
 type StoredProject = Omit<Project, 'team' | 'colorPhoto'> & {
-  team: Omit<Project['team'], 'clubLogo' | 'leagueLogo'> & { clubLogo: Ref; leagueLogo: Ref }
+  team: Omit<Project['team'], 'clubLogo' | 'teamLogo' | 'leagueLogo'> & { clubLogo: Ref; teamLogo?: Ref; leagueLogo: Ref }
   colorPhoto?: Ref
 }
 
@@ -78,7 +78,12 @@ async function sha256(b: Blob): Promise<string> {
 }
 
 async function serialize(project: Project, photos: PhotoAsset[], bs: BlobStore): Promise<StoredState> {
-  const team = { ...project.team, clubLogo: await bs.put(project.team.clubLogo!), leagueLogo: await bs.put(project.team.leagueLogo!) }
+  const team = {
+    ...project.team,
+    clubLogo: await bs.put(project.team.clubLogo!),
+    teamLogo: await bs.put(project.team.teamLogo!),
+    leagueLogo: await bs.put(project.team.leagueLogo!),
+  }
   const colorPhoto = await bs.put(project.colorPhoto!)
   const stored: StoredPhoto[] = []
   for (const p of photos) {
@@ -118,7 +123,13 @@ async function deserialize(s: StoredState, bs: BlobStore): Promise<Loaded> {
   if (s.project) {
     project = {
       ...s.project,
-      team: { ...s.project.team, clubLogo: await need(s.project.team.clubLogo, 'the club logo'), leagueLogo: await need(s.project.team.leagueLogo, 'the league logo') },
+      team: {
+        ...s.project.team,
+        clubLogo: await need(s.project.team.clubLogo, 'the club logo'),
+        teamLogo: await need(s.project.team.teamLogo ?? null, 'the team logo'),
+        teamLogoUrl: s.project.team.teamLogoUrl ?? '',
+        leagueLogo: await need(s.project.team.leagueLogo, 'the league logo'),
+      },
       // Only a colour reference: a missing one doesn't block loading.
       colorPhoto: s.project.colorPhoto ? await bs.get(s.project.colorPhoto).catch(() => null) : null,
     } as Project
@@ -139,7 +150,7 @@ function isEmpty(s: StoredState | null): boolean {
   const p = s.project
   return (
     !s.photos.length &&
-    (!p || (!p.players.length && !p.staff.length && !p.team.teamName && !p.team.clubName && !p.team.clubLogo && !p.team.leagueLogo))
+    (!p || (!p.players.length && !p.staff.length && !p.team.teamName && !p.team.clubName && !p.team.clubLogo && !p.team.teamLogo && !p.team.leagueLogo))
   )
 }
 

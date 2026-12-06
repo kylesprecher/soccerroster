@@ -96,14 +96,15 @@ export function TeamStep({
         </Field>
       </div>
 
-      <div className="grid2 logos">
+      <div className="grid3 logos">
         <LogoInput label="Club logo" blob={t.clubLogo} url={t.clubLogoUrl} onChange={(b, u) => setTeam({ clubLogo: b, clubLogoUrl: u })} />
+        <LogoInput label="Team logo" blob={t.teamLogo ?? null} url={t.teamLogoUrl ?? ''} onChange={(b, u) => setTeam({ teamLogo: b, teamLogoUrl: u })} />
         <LogoInput label="League logo" blob={t.leagueLogo} url={t.leagueLogoUrl} onChange={(b, u) => setTeam({ leagueLogo: b, leagueLogoUrl: u })} />
       </div>
 
       {palette.length > 0 && (
         <div className="card-box">
-          <strong>Colours from your club logo</strong>
+          <strong>Colours from your {t.clubLogo ? "club" : "team"} logo</strong>
           <p className="muted small">Click a colour to make it the roster’s main colour, or use the buttons below to set the accent colour.</p>
           <Swatches colors={palette} value={project.layout.primary} onPick={(c) => onUseColor('primary', c)} />
           <div className="inline small-gap">
